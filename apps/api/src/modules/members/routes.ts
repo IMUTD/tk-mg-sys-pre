@@ -149,6 +149,7 @@ export const registerMemberRoutes = (
     )
     if (hasAdministratorAuthorizationFailure(authorization)) return authorization.response
     const items = await service.listGroups()
+    if (isPlatformScope(authorization.principal.scope)) return context.json({ items })
     const mine = new Set(authorization.principal.scope.groupIds)
     return context.json({ items: items.filter((item) => mine.has(item.id)) })
   })

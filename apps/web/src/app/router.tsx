@@ -1,4 +1,4 @@
-import { type QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { type QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import {
   BrowserRouter,
@@ -31,6 +31,7 @@ import { MallInvoicesPage } from "../features/mall/invoices-page"
 import { MallOrdersPage } from "../features/mall/orders-page"
 import { MallRecordsPage } from "../features/mall/records-page"
 import { MallRedeemPage } from "../features/mall/redeem-page"
+import { createMembersApi } from "../features/members/api"
 import { MemberPage } from "../features/members/page"
 import { AccountTransferPage } from "../features/merchant/accounts-page"
 import { MerchantInvoicesPage } from "../features/merchant/invoices-page"
@@ -51,7 +52,7 @@ import { VideoPoolPage } from "../features/video-pool/page"
 import { VideoResourcesPage } from "../features/video-resources/page"
 import type { SessionUser } from "../lib/api/auth-api"
 import { assertNever } from "../lib/assert-never"
-import { canDeletePage, canViewPage, PageKey } from "../lib/pages"
+import { canDeletePage, canViewPage, isPlatformUser, PageKey } from "../lib/pages"
 import { AntdApp } from "./antd-app"
 import { createQueryClient } from "./query-client"
 
@@ -199,14 +200,43 @@ const ResourcesPage = (): ReactNode => {
   ) : null
 }
 
+const useAccessibleGroups = (
+  user: SessionUser | null,
+): {
+  readonly groupIds: readonly string[]
+  readonly groupOptions: readonly { readonly label: string; readonly value: string }[]
+} => {
+  const isPlatform = user !== null && isPlatformUser(user.scope)
+  const query = useQuery({
+    enabled: isPlatform,
+    queryFn: () => createMembersApi().listGroups?.() ?? Promise.resolve([]),
+    queryKey: ["accessible-groups", user?.userId ?? ""],
+    retry: false,
+    staleTime: 60_000,
+  })
+  if (user === null) return { groupIds: [], groupOptions: [] }
+  const fetched = query.data ?? []
+  const byId = new Map<string, string>()
+  for (const id of user.scope.groupIds) byId.set(id, id)
+  for (const group of fetched) byId.set(group.id, group.name)
+  const groupIds = [...byId.keys()]
+  const groupOptions = [...byId.entries()].map(([value, label]) => ({ label, value }))
+  return { groupIds, groupOptions }
+}
+
 const AccountsPage = (): ReactNode => {
   const { session } = useAuth()
   const [searchParams] = useSearchParams()
+  const { groupIds, groupOptions } = useAccessibleGroups(
+    session.kind === "authenticated" ? session.user : null,
+  )
   return session.kind === "authenticated" ? (
     <AccountsListPage
       canDelete={pageFlags(session.user, PageKey.Accounts).canDelete}
       canWrite={pageFlags(session.user, PageKey.Accounts).canWrite}
-      groupId={deviceGroupId(session.user.scope.groupIds, searchParams.get("groupId"))}
+      groupId={deviceGroupId(groupIds, searchParams.get("groupId"))}
+      groupIds={groupIds}
+      groupOptions={groupOptions}
     />
   ) : null
 }
@@ -236,9 +266,13 @@ const TasksPage = (): ReactNode => {
 
 const ProxiesPage = (): ReactNode => {
   const { session } = useAuth()
+  const { groupIds, groupOptions } = useAccessibleGroups(
+    session.kind === "authenticated" ? session.user : null,
+  )
   return session.kind === "authenticated" ? (
     <ProxiesListPage
-      groupIds={session.user.scope.groupIds}
+      groupIds={groupIds}
+      groupOptions={groupOptions}
       canDelete={pageFlags(session.user, PageKey.Proxies).canDelete}
       canWrite={pageFlags(session.user, PageKey.Proxies).canWrite}
     />

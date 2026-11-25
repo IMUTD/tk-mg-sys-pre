@@ -233,6 +233,13 @@ describe("member routes", () => {
       method: "POST",
     })
     expect(group.status).toBe(201)
+    const listedGroups = await app.request("/api/members/groups", {
+      headers: { Cookie: cookie },
+    })
+    expect(listedGroups.status).toBe(200)
+    await expect(listedGroups.json()).resolves.toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ name: "运营一组" })]),
+    })
     const created = await app.request("/api/members", {
       body: JSON.stringify({
         email: "dup.operator@example.com",
