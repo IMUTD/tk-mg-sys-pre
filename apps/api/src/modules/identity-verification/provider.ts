@@ -1,10 +1,15 @@
 import { Readable } from "node:stream"
-import CloudAuth, { Id2MetaVerifyWithOCRAdvanceRequest } from "@alicloud/cloudauth20190307"
+import CloudAuth, {
+  DescribeFaceVerifyRequest,
+  Id2MetaVerifyWithOCRAdvanceRequest,
+  InitFaceVerifyRequest,
+} from "@alicloud/cloudauth20190307"
 import { $OpenApiUtil } from "@alicloud/openapi-core"
 import { RetryOptions, RuntimeOptions } from "@darabonba/typescript"
 import { type IdentityConfig, identityProviderAvailable } from "./config"
+import { parseFaceDescribe, parseFaceInit } from "./face-result"
 import { parseProviderResponse } from "./provider-result"
-import type { IdentityProvider, ProviderResult } from "./types"
+import type { FaceOutcome, FaceSession, IdentityProvider, ProviderResult } from "./types"
 
 export const createAliyunIdentityClient = (config: IdentityConfig) =>
   new CloudAuth(
@@ -35,9 +40,50 @@ export const providerFailure = (errorCode: string): ProviderResult => ({
   bizCode: null,
   requestId: null,
 })
+const faceFailure = (errorCode: string): FaceOutcome => ({
+  status: "error",
+  errorCode,
+  requestId: null,
+})
 export const createAliyunIdentityProvider = (config: IdentityConfig): IdentityProvider => {
   const client = identityProviderAvailable(config) ? createAliyunIdentityClient(config) : null
   return {
+    startFace: async (input): Promise<FaceSession> => {
+      if (client === null || config.faceSceneId === undefined)
+        throw new Error("identity_provider_unavailable")
+      const response = await client.initFaceVerifyWithOptions(
+        new InitFaceVerifyRequest({
+          sceneId: config.faceSceneId,
+          outerOrderNo: input.outerOrderNo,
+          productCode: "ID_PRO",
+          certType: "IDENTITY_CARD",
+          certName: input.name,
+          certNo: input.number,
+          metaInfo: input.metaInfo,
+          returnUrl: input.returnUrl,
+          certifyUrlType: input.clientType,
+          model: "LIVENESS",
+        }),
+        createIdentityRuntime(),
+      )
+      const session = parseFaceInit(response.body)
+      if (session === null) throw new Error("identity_provider_invalid_response")
+      return session
+    },
+    describeFace: async (certifyId): Promise<FaceOutcome> => {
+      if (client === null || config.faceSceneId === undefined)
+        return faceFailure("identity_provider_unavailable")
+      try {
+        const response = await client.describeFaceVerifyWithOptions(
+          new DescribeFaceVerifyRequest({ certifyId, sceneId: config.faceSceneId }),
+          createIdentityRuntime(),
+        )
+        return parseFaceDescribe(response.body)
+      } catch (error) {
+        if (error instanceof Error) return faceFailure("identity_provider_unavailable")
+        throw error
+      }
+    },
     verify: async (image) => {
       if (client === null) return providerFailure("identity_provider_unavailable")
       const stream = Readable.from(image)

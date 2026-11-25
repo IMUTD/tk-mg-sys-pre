@@ -1,7 +1,9 @@
 import { afterEach, expect, it, spyOn } from "bun:test"
+import { createHmac } from "node:crypto"
 import { hasConfiguredTestDatabase, type MigratedTestDatabase } from "../../db/test-database"
+import { createSecretCipher } from "../../lib/crypto"
 import { firstUserId, platformId, secondUserId, setupIdentity } from "./test-fixtures"
-import { IdentityError } from "./types"
+import { IdentityError, type IdentityProvider } from "./types"
 import * as imageUpload from "./upload"
 
 const integration = hasConfiguredTestDatabase ? it : it.skip
@@ -38,8 +40,8 @@ integration("replays one successful attempt without calling the provider again",
   expect(replay.id).toBe(first.id)
   expect(calls()).toBe(1)
   expect(await service.getAccess(firstUserId)).toMatchObject({
-    status: "verified",
-    canAccessBusiness: true,
+    status: "pending_face",
+    canAccessBusiness: false,
   })
   const attempts = await sql`select * from identity_verification_attempt`
   expect(JSON.stringify(attempts)).not.toContain("11010519491231002X")
@@ -107,7 +109,7 @@ integration("replays an accepted request while local decoder admission is exhaus
     decoder.mockRestore()
   }
 })
-integration("rejects a verified account before trying to decode another image", async () => {
+integration("rejects another document while face verification is still required", async () => {
   // Given
   const { submit } = await setup()
   await submit()
@@ -117,11 +119,227 @@ integration("rejects a verified account before trying to decode another image", 
   try {
     // When / Then
     await expect(submit(firstUserId, "another-image")).rejects.toMatchObject({
-      code: "already_verified",
+      code: "identity_document_pending",
       status: 409,
     })
     expect(decoder).toHaveBeenCalledTimes(0)
   } finally {
     decoder.mockRestore()
   }
+})
+integration("opens business only after the face check passes", async () => {
+  let described = 0
+  const provider: IdentityProvider = {
+    verify: async () => ({
+      status: "verified",
+      name: "张三丰",
+      number: "11010519491231002X",
+      code: "200",
+      bizCode: "1",
+      requestId: "doc",
+    }),
+    startFace: async (input) => {
+      expect(input.name).toBe("张三丰")
+      expect(input.number).toBe("11010519491231002X")
+      expect(input.returnUrl).toBe("http://127.0.0.1:5173/profile?face=1")
+      return { certifyId: "certifyface01", certifyUrl: "https://t.aliyun.com/face" }
+    },
+    describeFace: async () => {
+      described += 1
+      return described === 1
+        ? { status: "pending", requestId: "face-1" }
+        : { status: "passed", requestId: "face-2" }
+    },
+  }
+  const fixture = await setupIdentity(provider)
+  database = fixture.database
+  const { service, submit, sql } = fixture
+  const cipher = createSecretCipher("0123456789abcdef0123456789abcdef")
+  const existingNumber = "110105194912310038"
+  await sql`insert into admin_identity_verification (
+    user_id, status, version, encrypted_name, encrypted_number, masked_name, masked_number,
+    cert_no_hmac, hmac_key_version, verified_at
+  ) values (
+    ${secondUserId}, 'verified', 1, ${cipher.encrypt("李四五")}, ${cipher.encrypt(existingNumber)},
+    '李**', '110***********0038',
+    ${createHmac("sha256", "0123456789abcdef0123456789abcdef").update(existingNumber).digest("hex")},
+    'v1', now()
+  )`
+  expect(await service.getMe(secondUserId)).toMatchObject({
+    status: "verified",
+    canAccessBusiness: true,
+    maskedName: "李*五",
+    maskedNumber: "1101**********0038",
+  })
+  await submit()
+  expect(await service.getAccess(firstUserId)).toMatchObject({
+    status: "pending_face",
+    canAccessBusiness: false,
+  })
+  const session = await service.startFace({
+    userId: firstUserId,
+    clientType: "WEB",
+    metaInfo: JSON.stringify({ zimVer: "3.0.0" }),
+    origin: "http://127.0.0.1:5173",
+  })
+  expect(session.certifyUrl).toBe("https://t.aliyun.com/face")
+  expect(await service.getMe(firstUserId)).toMatchObject({
+    status: "pending_face",
+    faceInProgress: true,
+    canAccessBusiness: false,
+    maskedName: "张*丰",
+    maskedNumber: "1101**********002X",
+  })
+  expect(await service.completeFace(firstUserId)).toMatchObject({
+    status: "pending_face",
+    faceInProgress: true,
+    canAccessBusiness: false,
+  })
+  expect(await service.completeFace(firstUserId)).toMatchObject({
+    status: "verified",
+    faceInProgress: false,
+    canAccessBusiness: true,
+    maskedName: "张*丰",
+    maskedNumber: "1101**********002X",
+    version: 2,
+  })
+  const stored = await sql<
+    { readonly encryptedName: string; readonly faceCertifyId: string | null }[]
+  >`select encrypted_name as "encryptedName", face_certify_id as "faceCertifyId" from admin_identity_verification where user_id=${firstUserId}`
+  expect(JSON.stringify(stored)).not.toContain("张三丰")
+  expect(JSON.stringify(stored)).not.toContain("11010519491231002X")
+  expect(stored[0]?.faceCertifyId).toBe("certifyface01")
+})
+integration(
+  "handles face rejection, expiration, cooldown, and pending_face unbinding",
+  async () => {
+    let now = new Date("2026-11-22T01:00:00.000Z")
+    let failStart = true
+    let describeOutcome: { status: "rejected"; errorCode: string; requestId: string } = {
+      status: "rejected",
+      errorCode: "face_liveness_failed",
+      requestId: "face-reject",
+    }
+    const provider: IdentityProvider = {
+      verify: async () => ({
+        status: "verified",
+        name: "张三",
+        number: "11010519491231002X",
+        code: "200",
+        bizCode: "1",
+        requestId: "doc",
+      }),
+      startFace: async (input) => {
+        expect(input.clientType).toBe("H5")
+        if (failStart) throw new Error("temporary outage")
+        return { certifyId: `certify-${now.getTime()}`, certifyUrl: "https://t.aliyun.com/face" }
+      },
+      describeFace: async () => describeOutcome,
+    }
+    const fixture = await setupIdentity(provider, () => now)
+    database = fixture.database
+    const { service, submit } = fixture
+    await expect(
+      service.startFace({
+        userId: firstUserId,
+        metaInfo: JSON.stringify({ zimVer: "3.0.0" }),
+        origin: "https://admin.example",
+      }),
+    ).rejects.toMatchObject({ code: "identity_document_pending", status: 409 })
+    await submit()
+    await expect(service.completeFace(firstUserId)).rejects.toMatchObject({
+      code: "face_not_started",
+      status: 409,
+    })
+    await expect(
+      service.startFace({
+        userId: firstUserId,
+        metaInfo: JSON.stringify({ zimVer: "3.0.0" }),
+        origin: "https://admin.example",
+      }),
+    ).rejects.toMatchObject({ code: "identity_provider_unavailable", status: 503 })
+    failStart = false
+    await service.startFace({
+      userId: firstUserId,
+      metaInfo: JSON.stringify({ zimVer: "3.0.0" }),
+      origin: "https://admin.example",
+    })
+    await expect(
+      service.startFace({
+        userId: firstUserId,
+        metaInfo: JSON.stringify({ zimVer: "3.0.0" }),
+        origin: "https://admin.example",
+      }),
+    ).rejects.toMatchObject({ code: "rate_limited", status: 429 })
+    const rejected = await service.completeFace(firstUserId)
+    expect(rejected).toMatchObject({
+      status: "pending_face",
+      faceInProgress: false,
+      lastErrorCode: "face_liveness_failed",
+      canAccessBusiness: false,
+    })
+    now = new Date(now.getTime() + 11_000)
+    await service.startFace({
+      userId: firstUserId,
+      metaInfo: JSON.stringify({ zimVer: "3.0.0" }),
+      origin: "https://admin.example",
+    })
+    now = new Date(now.getTime() + 36 * 60_000)
+    const expired = await service.completeFace(firstUserId)
+    expect(expired).toMatchObject({
+      status: "pending_face",
+      faceInProgress: false,
+      lastErrorCode: "face_expired",
+    })
+    const unbound = await service.unbind({
+      actorId: platformId,
+      userId: firstUserId,
+      idempotencyKey: "unbind-pending-face",
+      expectedVersion: expired.version,
+      reason: "人脸核身未通过，释放证件绑定",
+      operatorPassword: "operator-password",
+    })
+    expect(unbound).toMatchObject({ status: "unbound", replayed: false })
+    expect(await service.getAccess(firstUserId)).toMatchObject({
+      status: "unbound",
+      faceInProgress: false,
+      canAccessBusiness: false,
+    })
+    describeOutcome = { status: "rejected", errorCode: "face_mismatch", requestId: "unused" }
+  },
+)
+integration("rejects unbind with a stale pending_face version after face passes", async () => {
+  const provider: IdentityProvider = {
+    verify: async () => ({
+      status: "verified",
+      name: "张三",
+      number: "11010519491231002X",
+      code: "200",
+      bizCode: "1",
+      requestId: "doc",
+    }),
+    startFace: async () => ({ certifyId: "certify-race", certifyUrl: "https://t.aliyun.com/face" }),
+    describeFace: async () => ({ status: "passed", requestId: "face-pass" }),
+  }
+  const fixture = await setupIdentity(provider)
+  database = fixture.database
+  const { service, submit } = fixture
+  await submit()
+  const pendingVersion = (await service.getAccess(firstUserId)).version
+  await service.startFace({
+    userId: firstUserId,
+    metaInfo: JSON.stringify({ zimVer: "3.0.0" }),
+    origin: "https://admin.example",
+  })
+  await service.completeFace(firstUserId)
+  await expect(
+    service.unbind({
+      actorId: platformId,
+      userId: firstUserId,
+      idempotencyKey: "unbind-stale-pending",
+      expectedVersion: pendingVersion,
+      reason: "stale version check",
+      operatorPassword: "operator-password",
+    }),
+  ).rejects.toMatchObject({ code: "stale_version", status: 409 })
 })

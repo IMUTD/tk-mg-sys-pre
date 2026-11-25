@@ -617,6 +617,13 @@
       "when": 1798627200000,
       "tag": "0087_admin_identity_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1798713600000,
+      "tag": "0088_identity_face_verification",
+      "breakpoints": true
     }
   ]
 }

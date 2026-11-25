@@ -117,9 +117,15 @@ export const PlatformIdentityPage = ({
             }}
             options={[
               { value: "", label: "全部状态" },
-              ...["unverified", "verifying", "verified", "rejected", "error", "unbound"].map(
-                (value) => ({ value, label: statusLabels[value] }),
-              ),
+              ...[
+                "unverified",
+                "verifying",
+                "pending_face",
+                "verified",
+                "rejected",
+                "error",
+                "unbound",
+              ].map((value) => ({ value, label: statusLabels[value] })),
             ]}
           />
           <Button onClick={() => void list.refetch()}>刷新</Button>
@@ -198,7 +204,11 @@ export const PlatformIdentityPage = ({
                   <Button
                     danger
                     size="small"
-                    disabled={row.status !== "verified" && row.status !== "verifying"}
+                    disabled={
+                      row.status !== "verified" &&
+                      row.status !== "verifying" &&
+                      row.status !== "pending_face"
+                    }
                     onClick={() => openUnbind(row)}
                   >
                     解除绑定

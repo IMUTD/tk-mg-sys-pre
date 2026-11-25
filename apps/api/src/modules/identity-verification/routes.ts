@@ -60,6 +60,31 @@ export const registerIdentityRoutes = (
       return context.json({ attempt }, attempt.status === "verifying" ? 202 : 200)
     }),
   )
+  app.post(
+    "/api/identity-verification/face",
+    endpoint(async (context, userId) => {
+      const bytes = await readBoundedBody(context.req.raw)
+      const body = z
+        .object({
+          clientType: z.enum(["WEB", "H5"]).optional(),
+          metaInfo: z.string().min(2).max(4096),
+        })
+        .parse(JSON.parse(new TextDecoder().decode(bytes)))
+      const origin = context.req.header("origin") ?? ""
+      return context.json(
+        await service.startFace({
+          userId,
+          metaInfo: body.metaInfo,
+          origin,
+          ...(body.clientType !== undefined ? { clientType: body.clientType } : {}),
+        }),
+      )
+    }),
+  )
+  app.post(
+    "/api/identity-verification/face/result",
+    endpoint(async (context, userId) => context.json(await service.completeFace(userId))),
+  )
   app.get(
     "/api/identity-verification/attempts/:id",
     endpoint(async (context, userId) =>

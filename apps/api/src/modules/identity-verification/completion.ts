@@ -1,7 +1,15 @@
 import { createHmac } from "node:crypto"
 import postgres from "postgres"
 import { providerFailure } from "./provider"
-import { actorById, attemptById, bindingByUser, eligible, writeAudit } from "./repository"
+import {
+  actorById,
+  attemptById,
+  bindingByUser,
+  eligible,
+  maskIdentityName,
+  maskIdentityNumber,
+  writeAudit,
+} from "./repository"
 import {
   type Attempt,
   type IdentityDependencies,
@@ -41,9 +49,9 @@ export const completeAttempt = async (
           if (!config.hmacKey)
             throw new IdentityError("identity_provider_unavailable", 503, attempt.id)
           const hash = createHmac("sha256", config.hmacKey).update(effective.number).digest("hex")
-          const maskedName = `${effective.name.slice(0, 1)}${"*".repeat(Math.min(effective.name.length - 1, 5))}`
-          const maskedNumber = `${effective.number.slice(0, 3)}***********${effective.number.slice(-4)}`
-          await tx`update admin_identity_verification set status='verified',encrypted_name=${cipher.encrypt(effective.name)},encrypted_number=${cipher.encrypt(effective.number)},masked_name=${maskedName},masked_number=${maskedNumber},cert_no_hmac=${hash},hmac_key_version=${config.hmacKeyVersion},verified_at=${now},last_error_code=null,updated_at=${now} where user_id=${attempt.userId}`
+          const maskedName = maskIdentityName(effective.name)
+          const maskedNumber = maskIdentityNumber(effective.number)
+          await tx`update admin_identity_verification set status='pending_face',encrypted_name=${cipher.encrypt(effective.name)},encrypted_number=${cipher.encrypt(effective.number)},masked_name=${maskedName},masked_number=${maskedNumber},cert_no_hmac=${hash},hmac_key_version=${config.hmacKeyVersion},verified_at=null,face_certify_id=null,face_started_at=null,last_error_code=null,updated_at=${now} where user_id=${attempt.userId}`
           break
         }
         case "rejected":

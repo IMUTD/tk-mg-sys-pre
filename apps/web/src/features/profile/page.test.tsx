@@ -19,6 +19,7 @@ const identity: IdentitySummary = {
   maskedNumber: null,
   lastErrorCode: null,
   verifiedAt: null,
+  faceInProgress: false,
   providerAvailable: true,
   consentVersion: "2026-11-05-v1",
 }
@@ -100,18 +101,24 @@ describe("personal profile identity verification", () => {
     expect(requests).not.toContain("/api/devices")
   })
 
-  it("only displays the completed status when the administrator is verified", async () => {
+  it("displays the masked identity details when the administrator is verified", async () => {
     // Given / When
-    renderProfile({ ...identity, status: "verified", maskedNumber: "110***********002X" })
+    renderProfile({
+      ...identity,
+      status: "verified",
+      maskedName: "张*丰",
+      maskedNumber: "1101**********002X",
+    })
 
     // Then
     expect(await screen.findByText("已认证", { exact: true })).toBeVisible()
+    expect(screen.getByText("张*丰", { exact: true })).toBeVisible()
+    expect(screen.getByText("1101**********002X", { exact: true })).toBeVisible()
     expect(screen.queryByLabelText("身份证人像面")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "进入系统" })).not.toBeInTheDocument()
-    expect(screen.queryByText("110***********002X")).not.toBeInTheDocument()
   })
 
-  it("does not offer verification to an exempt platform administrator", async () => {
+  it("does not offer verification when the account cannot verify", async () => {
     // Given / When
     renderProfile({ ...identity, isPlatformAdmin: true, canVerify: false, status: "not_required" })
 

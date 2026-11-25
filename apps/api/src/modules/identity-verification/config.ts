@@ -16,6 +16,7 @@ const schema = z.object({
     .default("v1"),
   IDENTITY_DAILY_LIMIT: z.coerce.number().int().positive().max(1000000).default(1000),
   IDENTITY_USER_DAILY_LIMIT: z.coerce.number().int().positive().max(1000).default(5),
+  ALIYUN_FACE_SCENE_ID: z.coerce.number().int().positive().safe().optional(),
 })
 export const parseIdentityConfig = (environment: Readonly<Record<string, string | undefined>>) => {
   const result = schema.safeParse(
@@ -39,6 +40,10 @@ export const parseIdentityConfig = (environment: Readonly<Record<string, string 
     throw new IdentityConfigurationError(
       "ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are required when identity verification is enabled",
     )
+  if (parsed.ADMIN_IDENTITY_MODE !== "off" && parsed.ALIYUN_FACE_SCENE_ID === undefined)
+    throw new IdentityConfigurationError(
+      "ALIYUN_FACE_SCENE_ID is required when identity verification is enabled",
+    )
   return {
     mode: parsed.ADMIN_IDENTITY_MODE,
     region: parsed.ALIYUN_IDENTITY_REGION,
@@ -49,6 +54,7 @@ export const parseIdentityConfig = (environment: Readonly<Record<string, string 
     hmacKeyVersion: parsed.IDENTITY_HMAC_KEY_VERSION,
     dailyLimit: parsed.IDENTITY_DAILY_LIMIT,
     userDailyLimit: parsed.IDENTITY_USER_DAILY_LIMIT,
+    faceSceneId: parsed.ALIYUN_FACE_SCENE_ID,
   }
 }
 export type IdentityConfig = ReturnType<typeof parseIdentityConfig>
@@ -59,4 +65,10 @@ export class IdentityConfigurationError extends Error {
   }
 }
 export const identityProviderAvailable = (config: IdentityConfig): boolean =>
-  config.mode !== "off" && Boolean(config.accessKeyId && config.accessKeySecret && config.hmacKey)
+  config.mode !== "off" &&
+  Boolean(
+    config.accessKeyId &&
+      config.accessKeySecret &&
+      config.hmacKey &&
+      config.faceSceneId !== undefined,
+  )

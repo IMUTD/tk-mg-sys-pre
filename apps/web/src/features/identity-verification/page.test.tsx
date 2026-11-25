@@ -18,6 +18,7 @@ const initial: IdentitySummary = {
   maskedNumber: null,
   lastErrorCode: null,
   verifiedAt: null,
+  faceInProgress: false,
   providerAvailable: true,
   consentVersion: "2026-11-05-v1",
 }
@@ -90,16 +91,118 @@ describe("identity upload page", () => {
     expect(button).toBeDisabled()
     expect(api.submit).not.toHaveBeenCalled()
   })
-  it("only shows the verified status without another upload or entry action", async () => {
+  it("asks for a face check after the document has passed", async () => {
+    renderPage({
+      ...initial,
+      status: "pending_face",
+      maskedName: "张*",
+    })
+    expect(await screen.findByRole("button", { name: "开始人脸识别" })).toBeVisible()
+    expect(screen.getByText("证件姓名 张*")).toBeVisible()
+    expect(screen.queryByLabelText("身份证人像面")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "查询核验结果" })).not.toBeInTheDocument()
+  })
+  it("starts face verification using getMetaInfo object or string and navigates to https url", async () => {
+    const faceWindow = window as Window & { getMetaInfo?: (() => unknown) | undefined }
+    const previous = faceWindow.getMetaInfo
+    faceWindow.getMetaInfo = () => ({ zimVer: "3.0.0", bioMetaInfo: "4.1.0" })
+    const startFace = vi.fn(async () => ({
+      certifyId: "face-certify-01",
+      certifyUrl: "https://t.aliyun.com/face-web",
+    }))
+    const navigateToFace = vi.fn()
+    try {
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <IdentityVerificationPage
+            userId="user"
+            api={{
+              me: async () => ({ ...initial, status: "pending_face", maskedName: "张*" }),
+              submit: vi.fn(),
+              startFace,
+            }}
+            navigateToFace={navigateToFace}
+            onVerified={async () => {}}
+          />
+        </QueryClientProvider>,
+      )
+      await userEvent.click(await screen.findByRole("button", { name: "开始人脸识别" }))
+      await waitFor(() =>
+        expect(startFace).toHaveBeenCalledWith(
+          JSON.stringify({ zimVer: "3.0.0", bioMetaInfo: "4.1.0" }),
+          expect.stringMatching(/^(WEB|H5)$/),
+        ),
+      )
+      expect(navigateToFace).toHaveBeenCalledWith("https://t.aliyun.com/face-web")
+    } finally {
+      faceWindow.getMetaInfo = previous
+    }
+  })
+  it("confirms face verification on return from Aliyun and supports manual recheck when pending", async () => {
+    const previousUrl = window.location.href
+    window.history.replaceState(null, "", "/profile?face=1")
+    let current: IdentitySummary = {
+      ...initial,
+      status: "pending_face",
+      faceInProgress: true,
+      maskedName: "张*",
+    }
+    let checks = 0
+    const onVerified = vi.fn(async () => {})
+    const completeFace = vi.fn(async () => {
+      checks += 1
+      if (checks === 1) return current
+      current = {
+        ...current,
+        status: "verified",
+        faceInProgress: false,
+        canAccessBusiness: true,
+        version: 2,
+      }
+      return current
+    })
+    try {
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <IdentityVerificationPage
+            userId="user"
+            api={{
+              me: async () => current,
+              submit: vi.fn(),
+              completeFace,
+            }}
+            onVerified={onVerified}
+          />
+        </QueryClientProvider>,
+      )
+      expect(
+        await screen.findByText(
+          "尚未检测到人脸核验结果。如已完成刷脸，请稍候点击“查询核验结果”，或重新开始人脸识别。",
+        ),
+      ).toBeVisible()
+      expect(window.location.search).toBe("")
+      await userEvent.click(screen.getByRole("button", { name: /查询核验结果/ }))
+      expect(await screen.findByText("已认证", { exact: true })).toBeVisible()
+      await waitFor(() => expect(onVerified).toHaveBeenCalledTimes(1))
+    } finally {
+      window.history.replaceState(null, "", previousUrl)
+    }
+  })
+  it("shows masked name and ID number when verified without another upload or entry action", async () => {
     renderPage({
       ...initial,
       status: "verified",
       canAccessBusiness: true,
-      maskedName: "张*",
+      maskedName: "张*丰",
       maskedNumber: "1101**********1234",
     })
     expect(await screen.findByText("已认证", { exact: true })).toBeVisible()
-    expect(screen.queryByText("1101**********1234")).not.toBeInTheDocument()
+    expect(screen.getByText("张*丰", { exact: true })).toBeVisible()
+    expect(screen.getByText("1101**********1234", { exact: true })).toBeVisible()
     expect(screen.queryByRole("button", { name: "进入系统" })).not.toBeInTheDocument()
     expect(screen.queryByLabelText("身份证人像面")).not.toBeInTheDocument()
   })

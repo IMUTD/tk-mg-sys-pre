@@ -1,18 +1,20 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Button, Space, Typography, theme } from "antd"
-import { Outlet } from "react-router-dom"
+import { Outlet, useNavigate } from "react-router-dom"
 import { useAuth } from "../auth/auth-provider"
 
 export const IdentityRequiredLayout = () => {
   const { token } = theme.useToken()
   const { api } = useAuth()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const logout = async () => {
     await queryClient.cancelQueries()
     await api.logout()
     await queryClient.cancelQueries()
-    queryClient.clear()
+    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth" })
     queryClient.setQueryData(["auth", "session"], { kind: "unauthenticated" })
+    await navigate("/login", { replace: true })
   }
   return (
     <main style={{ minHeight: "100vh", padding: 16, background: token.colorBgLayout }}>

@@ -18,6 +18,7 @@ export const setupIdentity = async (provider?: IdentityProvider, clock?: () => D
     ADMIN_IDENTITY_MODE: "enforced",
     ALIBABA_CLOUD_ACCESS_KEY_ID: "test",
     ALIBABA_CLOUD_ACCESS_KEY_SECRET: "test",
+    ALIYUN_FACE_SCENE_ID: "1000000001",
     IDENTITY_HMAC_KEY: "0123456789abcdef0123456789abcdef",
   })
   let calls = 0

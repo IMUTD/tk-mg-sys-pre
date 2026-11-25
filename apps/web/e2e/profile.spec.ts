@@ -17,6 +17,7 @@ const initial: IdentitySummary = {
   maskedNumber: null,
   lastErrorCode: null,
   verifiedAt: null,
+  faceInProgress: false,
   providerAvailable: true,
   consentVersion: "2026-11-05-v1",
 }
@@ -59,8 +60,8 @@ const registerProfileApi = async (page: Page, identity = initial) => {
         canAccessBusiness: true,
         version: 1,
         currentAttemptId: "test-attempt",
-        maskedName: "测*",
-        maskedNumber: "110***********002X",
+        maskedName: "张*丰",
+        maskedNumber: "1101**********002X",
         verifiedAt: "2026-11-07T07:00:00.000Z",
       }
       await route.fulfill({
@@ -140,7 +141,8 @@ test("keeps a successful verification in the profile and restores business acces
   await expect(page).toHaveURL(/\/profile$/)
   await expect(page.getByLabel("身份证人像面", { exact: true })).toHaveCount(0)
   await expect(page.getByRole("button", { name: "进入系统" })).toHaveCount(0)
-  await expect(page.getByText("110***********002X", { exact: true })).toHaveCount(0)
+  await expect(page.getByText("张*丰", { exact: true })).toBeVisible()
+  await expect(page.getByText("1101**********002X", { exact: true })).toBeVisible()
   await page.screenshot({ path: `${evidenceDirectory}/profile-verified.png`, fullPage: true })
   expect(fixture.submissions).toHaveLength(1)
   expect(fixture.submissions[0]).toContain('name="consentAccepted"')

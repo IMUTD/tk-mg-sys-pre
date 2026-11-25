@@ -1,25 +1,88 @@
 import { useQuery } from "@tanstack/react-query"
-import { Alert, Button, Card, Checkbox, Space, Spin, Tag, Typography } from "antd"
+import { Alert, Button, Card, Checkbox, Descriptions, Space, Spin, Tag, Typography } from "antd"
 import { useEffect, useRef, useState } from "react"
 import { type IdentityApi, IdentityRequestError, identityApi } from "./api"
 import { identityErrorText, statusLabels } from "./status"
+
+const FACE_SDK_URL = "https://o.alicdn.com/yd-cloudauth/cloudauth-cdn/jsvm_all.js"
+let pendingFaceSdkLoad: Promise<void> | null = null
+
+const readFaceMetaGetter = (): (() => unknown) | undefined => {
+  const candidate = (window as Window & { getMetaInfo?: unknown }).getMetaInfo
+  return typeof candidate === "function" ? (candidate as () => unknown) : undefined
+}
+
+const normalizeFaceMeta = (value: unknown): string => {
+  const serialized = typeof value === "string" ? value : JSON.stringify(value)
+  if (typeof serialized !== "string" || serialized.length < 2)
+    throw new IdentityRequestError("face_sdk_unavailable")
+  try {
+    const parsed: unknown = JSON.parse(serialized)
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+      throw new IdentityRequestError("face_sdk_unavailable")
+  } catch {
+    throw new IdentityRequestError("face_sdk_unavailable")
+  }
+  return serialized
+}
+
+const loadFaceSdk = (): Promise<void> => {
+  if (pendingFaceSdkLoad !== null) return pendingFaceSdkLoad
+  pendingFaceSdkLoad = new Promise<void>((resolve, reject) => {
+    const script = document.createElement("script")
+    script.src = FACE_SDK_URL
+    script.async = true
+    script.onload = () => {
+      pendingFaceSdkLoad = null
+      resolve()
+    }
+    script.onerror = () => {
+      pendingFaceSdkLoad = null
+      script.remove()
+      reject(new IdentityRequestError("face_sdk_unavailable"))
+    }
+    document.head.append(script)
+  })
+  return pendingFaceSdkLoad
+}
+
+const loadFaceMeta = async (): Promise<string> => {
+  const existing = readFaceMetaGetter()
+  if (existing !== undefined) return normalizeFaceMeta(existing())
+  await loadFaceSdk()
+  const loaded = readFaceMetaGetter()
+  if (loaded === undefined) throw new IdentityRequestError("face_sdk_unavailable")
+  return normalizeFaceMeta(loaded())
+}
+
+const detectFaceClientType = (): "WEB" | "H5" =>
+  /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MicroMessenger/i.test(navigator.userAgent)
+    ? "H5"
+    : "WEB"
 
 export const IdentityVerificationPage = ({
   userId,
   onVerified,
   api = identityApi,
+  navigateToFace = (url) => window.location.assign(url),
 }: {
   readonly userId: string
   readonly onVerified: () => Promise<void>
-  readonly api?: Pick<IdentityApi, "me" | "submit">
+  readonly api?: Pick<IdentityApi, "me" | "submit"> &
+    Partial<Pick<IdentityApi, "startFace" | "completeFace">>
+  readonly navigateToFace?: (url: string) => void
 }) => {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState("")
   const [consent, setConsent] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [startingFace, setStartingFace] = useState(false)
+  const [confirmingFace, setConfirmingFace] = useState(false)
+  const [faceNotice, setFaceNotice] = useState("")
   const [error, setError] = useState("")
   const key = useRef<string | null>(null)
   const synchronizedVersion = useRef<number | null>(null)
+  const faceReturnStarted = useRef(false)
   const state = useQuery({
     queryKey: ["identity", userId],
     queryFn: api.me,
@@ -39,8 +102,41 @@ export const IdentityVerificationPage = ({
     synchronizedVersion.current = verifiedVersion
     setFile(null)
     setConsent(false)
+    setFaceNotice("")
     void onVerified()
   }, [verifiedVersion, onVerified])
+  const confirmFace = async () => {
+    if (api.completeFace === undefined || confirmingFace) return
+    setConfirmingFace(true)
+    setError("")
+    setFaceNotice("")
+    try {
+      const updated = await api.completeFace()
+      await state.refetch()
+      if (updated.status === "pending_face" && updated.lastErrorCode === null)
+        setFaceNotice(
+          "尚未检测到人脸核验结果。如已完成刷脸，请稍候点击“查询核验结果”，或重新开始人脸识别。",
+        )
+    } catch (failure) {
+      setError(identityErrorText(failure))
+      await state.refetch()
+    } finally {
+      setConfirmingFace(false)
+    }
+  }
+  const confirmFaceRef = useRef(confirmFace)
+  confirmFaceRef.current = confirmFace
+  const status = state.data?.status
+  useEffect(() => {
+    if (faceReturnStarted.current || status !== "pending_face" || api.completeFace === undefined)
+      return
+    const url = new URL(window.location.href)
+    if (url.searchParams.get("face") !== "1") return
+    faceReturnStarted.current = true
+    url.searchParams.delete("face")
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`)
+    void confirmFaceRef.current()
+  }, [api.completeFace, status])
   useEffect(() => {
     if (file === null || typeof URL.createObjectURL !== "function") {
       setPreview("")
@@ -85,6 +181,22 @@ export const IdentityVerificationPage = ({
       setSubmitting(false)
     }
   }
+  const beginFace = async () => {
+    if (api.startFace === undefined || startingFace || confirmingFace) return
+    setStartingFace(true)
+    setError("")
+    setFaceNotice("")
+    try {
+      const session = await api.startFace(await loadFaceMeta(), detectFaceClientType())
+      const target = new URL(session.certifyUrl)
+      if (target.protocol !== "https:")
+        throw new IdentityRequestError("identity_provider_unavailable")
+      navigateToFace(target.toString())
+    } catch (failure) {
+      setError(identityErrorText(failure))
+      setStartingFace(false)
+    }
+  }
   if (state.isPending)
     return (
       <Spin description="正在读取认证状态…">
@@ -107,15 +219,67 @@ export const IdentityVerificationPage = ({
         <Tag color={data.status === "verified" ? "success" : "processing"}>
           {statusLabels[data.status]}
         </Tag>
-        {data.status === "verified" ? null : !data.canVerify ? (
+        {data.status === "verified" ? (
+          data.maskedName !== null || data.maskedNumber !== null ? (
+            <Descriptions column={1} size="small" style={{ overflowWrap: "anywhere" }}>
+              {data.maskedName !== null ? (
+                <Descriptions.Item label="姓名">{data.maskedName}</Descriptions.Item>
+              ) : null}
+              {data.maskedNumber !== null ? (
+                <Descriptions.Item label="身份证号">{data.maskedNumber}</Descriptions.Item>
+              ) : null}
+            </Descriptions>
+          ) : null
+        ) : !data.canVerify ? (
           <Alert type="info" title="当前账号无需认证或认证功能尚未开放" />
+        ) : data.status === "pending_face" ? (
+          <>
+            <Alert
+              showIcon
+              type="info"
+              title="证件已通过，请继续完成人脸识别"
+              description="人脸核身由阿里云完成。本系统不保存人脸照片，只记录核验是否通过。"
+            />
+            {!data.providerAvailable && (
+              <Alert type="warning" title="认证服务尚未就绪，请联系平台管理员" />
+            )}
+            {data.maskedName !== null ? <span>证件姓名 {data.maskedName}</span> : null}
+            {confirmingFace && <Alert showIcon type="info" title="正在确认人脸核验结果，请稍候…" />}
+            {faceNotice !== "" && <Alert showIcon type="info" title={faceNotice} />}
+            {error !== "" && <Alert showIcon type="error" title={error} />}
+            {error === "" && data.lastErrorCode !== null && (
+              <Alert
+                type="warning"
+                title={identityErrorText(new IdentityRequestError(data.lastErrorCode))}
+              />
+            )}
+            <Space wrap>
+              <Button
+                disabled={!data.providerAvailable || confirmingFace}
+                loading={startingFace}
+                onClick={() => void beginFace()}
+                type="primary"
+              >
+                开始人脸识别
+              </Button>
+              {data.faceInProgress && api.completeFace !== undefined && (
+                <Button
+                  disabled={startingFace}
+                  loading={confirmingFace}
+                  onClick={() => void confirmFace()}
+                >
+                  查询核验结果
+                </Button>
+              )}
+            </Space>
+          </>
         ) : (
           <>
             <Alert
               showIcon
               type="info"
               title="上传身份证人像面"
-              description="系统将通过阿里云核验姓名与身份证号。此流程不包含人脸活体认证。请上传清晰、完整、无遮挡的照片。"
+              description="系统先核验姓名与身份证号。证件通过后还需要完成人脸识别，两项都通过才算认证完成。"
             />
             {!data.providerAvailable && (
               <Alert type="warning" title="认证服务尚未就绪，请联系平台管理员" />

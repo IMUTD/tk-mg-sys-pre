@@ -78,6 +78,38 @@ describe("identity session and backend gate", () => {
     ).toBe(200)
   })
 
+  test("requires verification before platform identity management", async () => {
+    const { auth, cookie } = await setup()
+    const app = new Hono()
+    registerIdentityGate(app, auth)
+    const target = "10000000-0000-4000-8000-000000000002"
+    app.get("/api/platform/identity-verifications", (c) => c.json({ reached: true }))
+    app.get(`/api/platform/identity-verifications/${target}/attempts`, (c) =>
+      c.json({ reached: true }),
+    )
+    app.post(`/api/platform/identity-verifications/${target}/unbind`, (c) =>
+      c.json({ reached: true }),
+    )
+    expect(
+      (await app.request("/api/platform/identity-verifications", { headers: { cookie } })).status,
+    ).toBe(403)
+    expect(
+      (
+        await app.request(`/api/platform/identity-verifications/${target}/attempts`, {
+          headers: { cookie },
+        })
+      ).status,
+    ).toBe(403)
+    expect(
+      (
+        await app.request(`/api/platform/identity-verifications/${target}/unbind`, {
+          method: "POST",
+          headers: { cookie },
+        })
+      ).status,
+    ).toBe(403)
+  })
+
   test("does not exempt arbitrary notify paths or different methods", async () => {
     const { auth, cookie } = await setup()
     const app = new Hono()

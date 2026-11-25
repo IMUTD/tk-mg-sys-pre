@@ -30,6 +30,7 @@ export const preflightSubmission = async (
   if (binding.status === "verifying" && binding.currentAttemptId)
     return attemptById(tx, input.userId, binding.currentAttemptId)
   if (binding.status === "verified") throw new IdentityError("already_verified", 409)
+  if (binding.status === "pending_face") throw new IdentityError("identity_document_pending", 409)
   return null
 }
 export const reserveAttempt = async (

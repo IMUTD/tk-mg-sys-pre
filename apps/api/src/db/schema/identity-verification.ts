@@ -19,12 +19,14 @@ export const adminIdentityVerifications = pgTable(
     hmacKeyVersion: text("hmac_key_version"),
     lastErrorCode: text("last_error_code"),
     verifiedAt: timestamp("verified_at", { mode: "date", withTimezone: true }),
+    faceCertifyId: text("face_certify_id"),
+    faceStartedAt: timestamp("face_started_at", { mode: "date", withTimezone: true }),
     updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("admin_identity_verified_hmac_unique")
       .on(table.certNoHmac)
-      .where(sql`${table.status} = 'verified'`),
+      .where(sql`${table.status} in ('verified', 'pending_face')`),
   ],
 )
 

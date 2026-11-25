@@ -110,7 +110,7 @@ integration("enforces a shared five-failure password limiter", async () => {
     status: 429,
   })
   expect(await sql`select * from identity_password_failure`).toHaveLength(5)
-  expect(await service.getAccess(firstUserId)).toMatchObject({ status: "verified" })
+  expect(await service.getAccess(firstUserId)).toMatchObject({ status: "pending_face" })
 })
 integration("revokes every target session and clears identity data atomically", async () => {
   // Given
@@ -149,8 +149,10 @@ integration("lists eligible accounts without identity rows", async () => {
   // When
   const result = await service.list(platformId, { page: 1, pageSize: 20 })
   // Then
-  expect(result.total).toBe(2)
-  expect(result.items.map((item) => item.userId).sort()).toEqual([firstUserId, secondUserId].sort())
+  expect(result.total).toBe(3)
+  expect(result.items.map((item) => item.userId).sort()).toEqual(
+    [firstUserId, secondUserId, platformId].sort(),
+  )
   expect(result.items.every((item) => item.status === "unverified")).toBe(true)
 })
 integration("persists sanitized failure when cloud response is malformed", async () => {
@@ -211,7 +213,7 @@ integration("reports the true total on a page past the last result", async () =>
   // When
   const result = await service.list(platformId, { page: 2, pageSize: 100 })
   // Then
-  expect(result).toMatchObject({ total: 2, items: [] })
+  expect(result).toMatchObject({ total: 3, items: [] })
 })
 integration(
   "retains pending verification records when deleting an account is attempted",

@@ -3,6 +3,7 @@ import { IdentityRequestError } from "./api"
 export const statusLabels: Readonly<Record<string, string>> = {
   unverified: "未认证",
   verifying: "认证中",
+  pending_face: "待人脸识别",
   verified: "已认证",
   rejected: "认证未通过",
   error: "核验异常",
@@ -26,6 +27,13 @@ const errors: Readonly<Record<string, string>> = {
   invalid_operator_password: "操作密码不正确。",
   invalid_password: "操作密码不正确。",
   already_verified: "当前账号已认证，请刷新查看。",
+  identity_document_pending: "证件已通过，请继续完成人脸识别。",
+  face_not_started: "请先开始人脸识别。",
+  face_rejected: "人脸核验未通过，请重试。",
+  face_mismatch: "人脸与证件信息不一致，请重试。",
+  face_liveness_failed: "活体检测未通过，请重试。",
+  face_expired: "人脸核验已过期，请重新开始。",
+  face_sdk_unavailable: "无法加载人脸核验组件，请稍后重试。",
 }
 export const identityErrorText = (error: unknown): string =>
   error instanceof IdentityRequestError

@@ -63,7 +63,8 @@ integration(
       const identityIndex = journal.entries.findIndex(
         (entry) => entry.tag === "0087_admin_identity_verification",
       )
-      expect(identityIndex).toBe(journal.entries.length - 1)
+      expect(journal.entries[identityIndex]?.tag).toBe("0087_admin_identity_verification")
+      expect(journal.entries.at(-1)?.tag).toBe("0088_identity_face_verification")
       const entries = journal.entries.slice(0, identityIndex)
       expect(entries.at(-1)?.tag).toBe("0086_app_user_customer")
       await writeFile(journalPath, JSON.stringify({ ...journal, entries }))

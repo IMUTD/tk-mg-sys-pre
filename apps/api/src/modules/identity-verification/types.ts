@@ -7,6 +7,7 @@ export const ConsentVersion = "2026-11-05-v1"
 export const statuses = [
   "unverified",
   "verifying",
+  "pending_face",
   "verified",
   "rejected",
   "error",
@@ -28,6 +29,7 @@ export type IdentitySummary = IdentityAccess & {
   readonly maskedNumber: string | null
   readonly lastErrorCode: string | null
   readonly verifiedAt: Date | null
+  readonly faceInProgress: boolean
   readonly providerAvailable: boolean
   readonly consentVersion: string
 }
@@ -55,8 +57,25 @@ export type ProviderResult = ProviderMetadata &
     | { readonly status: "verified"; readonly name: string; readonly number: string }
     | { readonly status: "rejected" | "error"; readonly errorCode: string }
   )
+export type FaceClientType = "WEB" | "H5"
+export type FaceInitInput = {
+  readonly clientType: FaceClientType
+  readonly metaInfo: string
+  readonly name: string
+  readonly number: string
+  readonly outerOrderNo: string
+  readonly returnUrl: string
+}
+export type FaceSession = { readonly certifyId: string; readonly certifyUrl: string }
+export type FaceOutcome =
+  | { readonly requestId: string | null; readonly status: "passed" }
+  | { readonly errorCode: string; readonly requestId: string | null; readonly status: "rejected" }
+  | { readonly requestId: string | null; readonly status: "pending" }
+  | { readonly errorCode: string; readonly requestId: string | null; readonly status: "error" }
 export interface IdentityProvider {
   verify(image: Buffer): Promise<ProviderResult>
+  startFace?(input: FaceInitInput): Promise<FaceSession>
+  describeFace?(certifyId: string): Promise<FaceOutcome>
 }
 export type IdentityDependencies = {
   readonly sql: Sql
@@ -109,6 +128,13 @@ export interface IdentityService {
   getAccess(userId: UserId): Promise<IdentityAccess>
   getMe(userId: UserId): Promise<IdentitySummary>
   submit(input: SubmitInput): Promise<Attempt>
+  startFace(input: {
+    readonly clientType?: FaceClientType | undefined
+    readonly userId: UserId
+    readonly metaInfo: string
+    readonly origin: string
+  }): Promise<FaceSession>
+  completeFace(userId: UserId): Promise<IdentitySummary>
   getAttempt(userId: UserId, attemptId: string): Promise<Attempt>
   list(
     actorId: UserId,

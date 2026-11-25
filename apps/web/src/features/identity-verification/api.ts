@@ -8,6 +8,7 @@ export const IdentitySummarySchema = IdentityAccessSchema.extend({
   maskedNumber: z.string().nullable(),
   lastErrorCode: z.string().nullable(),
   verifiedAt: z.string().nullable(),
+  faceInProgress: z.boolean().default(false),
   providerAvailable: z.boolean(),
   consentVersion: z.string(),
 })
@@ -78,6 +79,17 @@ export const identityApi = {
     })
     return z.object({ attempt: AttemptSchema }).parse(result).attempt
   },
+  startFace: async (metaInfo: string, clientType?: "WEB" | "H5") =>
+    z.object({ certifyId: z.string(), certifyUrl: z.string().url() }).parse(
+      await request("identity-verification/face", {
+        method: "POST",
+        json: clientType === undefined ? { metaInfo } : { metaInfo, clientType },
+      }),
+    ),
+  completeFace: async () =>
+    IdentitySummarySchema.parse(
+      await request("identity-verification/face/result", { method: "POST" }),
+    ),
   list: async (params: URLSearchParams) =>
     ListSchema.parse(await request(`platform/identity-verifications?${params}`)),
   history: async (userId: string) =>

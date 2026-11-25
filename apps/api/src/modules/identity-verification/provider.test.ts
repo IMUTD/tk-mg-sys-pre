@@ -4,20 +4,30 @@ import { createRequire } from "node:module"
 import { Socket } from "node:net"
 import { Readable } from "node:stream"
 import {
+  DescribeFaceVerifyResponseBody,
+  DescribeFaceVerifyResponseBodyResultObject,
   Id2MetaVerifyWithOCRAdvanceRequest,
   Id2MetaVerifyWithOCRResponseBody,
   Id2MetaVerifyWithOCRResponseBodyResultObject,
+  InitFaceVerifyResponseBody,
+  InitFaceVerifyResponseBodyResultObject,
 } from "@alicloud/cloudauth20190307"
 import * as core from "@darabonba/typescript"
 import { z } from "zod"
 import { parseIdentityConfig } from "./config"
-import { createAliyunIdentityClient, createIdentityRuntime } from "./provider"
+import { parseFaceDescribe, parseFaceInit } from "./face-result"
+import {
+  createAliyunIdentityClient,
+  createAliyunIdentityProvider,
+  createIdentityRuntime,
+} from "./provider"
 import { parseProviderResponse } from "./provider-result"
 
 const config = parseIdentityConfig({
   ADMIN_IDENTITY_MODE: "optional",
   ALIBABA_CLOUD_ACCESS_KEY_ID: "test",
   ALIBABA_CLOUD_ACCESS_KEY_SECRET: "test",
+  ALIYUN_FACE_SCENE_ID: "1000000006",
   IDENTITY_HMAC_KEY: "0123456789abcdef0123456789abcdef",
 })
 const sdkTransport = z
@@ -106,3 +116,79 @@ for (const failingStage of [1, 2, 3]) {
     }
   })
 }
+it("parses official face SDK models without retaining face material fields", () => {
+  const init = parseFaceInit(
+    new InitFaceVerifyResponseBody({
+      code: "200",
+      requestId: "face-init-req",
+      resultObject: new InitFaceVerifyResponseBodyResultObject({
+        certifyId: "91707dc296d469ad38e4c5efa6a0f24b",
+        certifyUrl: "https://t.aliyun.com/face-session",
+      }),
+    }),
+  )
+  expect(init).toEqual({
+    certifyId: "91707dc296d469ad38e4c5efa6a0f24b",
+    certifyUrl: "https://t.aliyun.com/face-session",
+  })
+  const described = parseFaceDescribe(
+    new DescribeFaceVerifyResponseBody({
+      code: "200",
+      requestId: "face-desc-req",
+      resultObject: new DescribeFaceVerifyResponseBodyResultObject({
+        passed: "T",
+        subCode: "200",
+        materialInfo: JSON.stringify({
+          facialPictureFront: { pictureUrl: "https://secret/a.jpg" },
+        }),
+      }),
+    }),
+  )
+  expect(described).toEqual({ status: "passed", requestId: "face-desc-req" })
+  expect(JSON.stringify(described)).not.toContain("secret")
+})
+it("sends WEB or H5 certifyUrlType on InitFaceVerify and sanitizes transport failures", async () => {
+  const captured: { readonly query: Map<string, string> }[] = []
+  const transport = spyOn(sdkTransport, "doAction").mockImplementation(async (request) => {
+    captured.push({ query: new Map(Object.entries(request.query ?? {})) })
+    if (captured.length === 1)
+      return reply(
+        JSON.stringify({
+          Code: "200",
+          RequestId: "init-req",
+          ResultObject: {
+            CertifyId: "91707dc296d469ad38e4c5efa6a0f24b",
+            CertifyUrl: "https://t.aliyun.com/web-face",
+          },
+        }),
+      )
+    throw new Error("raw cloud error with secret payload")
+  })
+  try {
+    const provider = createAliyunIdentityProvider(config)
+    const session = await provider.startFace?.({
+      clientType: "WEB",
+      metaInfo: JSON.stringify({ zimVer: "3.0.0" }),
+      name: "张三",
+      number: "11010519491231002X",
+      outerOrderNo: "order1234567890",
+      returnUrl: "https://admin.example/profile?face=1",
+    })
+    expect(session).toEqual({
+      certifyId: "91707dc296d469ad38e4c5efa6a0f24b",
+      certifyUrl: "https://t.aliyun.com/web-face",
+    })
+    expect(captured[0]?.query.get("CertifyUrlType")).toBe("WEB")
+    expect(captured[0]?.query.get("ProductCode")).toBe("ID_PRO")
+    expect(captured[0]?.query.get("SceneId")).toBe("1000000006")
+    const outcome = await provider.describeFace?.("91707dc296d469ad38e4c5efa6a0f24b")
+    expect(outcome).toEqual({
+      status: "error",
+      errorCode: "identity_provider_unavailable",
+      requestId: null,
+    })
+    expect(JSON.stringify(outcome)).not.toContain("secret payload")
+  } finally {
+    transport.mockRestore()
+  }
+})

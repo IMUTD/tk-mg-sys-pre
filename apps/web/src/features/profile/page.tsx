@@ -25,9 +25,17 @@ export const ProfilePage = () => {
         </Descriptions>
       </Card>
       {user.identity?.canAccessBusiness === false && (
-        <Alert showIcon type="info" title="请先完成实名认证，认证后即可使用系统功能。" />
+        <Alert
+          showIcon
+          type="info"
+          title={
+            user.identity?.status === "pending_face"
+              ? "证件已通过，请继续完成人脸识别。"
+              : "请先完成实名认证，认证后即可使用系统功能。"
+          }
+        />
       )}
-      {user.identity?.canVerify ? (
+      {user.identity?.canVerify || user.identity?.status === "verified" ? (
         <IdentityVerificationPage
           key={user.userId}
           userId={user.userId}
@@ -35,11 +43,7 @@ export const ProfilePage = () => {
         />
       ) : (
         <Card title="实名认证">
-          {user.identity?.status === "verified" ? (
-            <Tag color="success">已认证</Tag>
-          ) : (
-            <Tag>{user.identity?.mode === "off" ? "暂未开放" : "无需认证"}</Tag>
-          )}
+          <Tag>{user.identity?.mode === "off" ? "暂未开放" : "无需认证"}</Tag>
         </Card>
       )}
     </div>

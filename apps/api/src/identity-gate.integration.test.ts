@@ -24,6 +24,7 @@ integrationTest(
     (${tenantId},'tenant@example.test',${hash},'administrator','init-tool'),
     (${platformId},'platform@example.test',${hash},'administrator','sys')`
     await db.client`update app_user set is_platform = true where id = ${platformId}`
+    const numbers = ["11010519491231002X", "110105194912310038"] as const
     let calls = 0
     const runtime = createProductionApp({
       databaseUrl: getTestDatabaseUrl(),
@@ -36,19 +37,26 @@ integrationTest(
         IDENTITY_HMAC_KEY: "12345678901234567890123456789012",
         ALIBABA_CLOUD_ACCESS_KEY_ID: "fixture",
         ALIBABA_CLOUD_ACCESS_KEY_SECRET: "fixture",
+        ALIYUN_FACE_SCENE_ID: "1000000001",
       }),
       identityProvider: {
         verify: async () => {
+          const number = numbers[calls] ?? numbers[1]
           calls += 1
           return {
             status: "verified",
             name: "测试",
-            number: "11010519491231002X",
+            number,
             code: "200",
             bizCode: "1",
             requestId: "synthetic-provider",
           }
         },
+        startFace: async () => ({
+          certifyId: "face-certify-id",
+          certifyUrl: "https://t.aliyun.com/face",
+        }),
+        describeFace: async () => ({ status: "passed", requestId: "face" }),
       },
     })
     const app = runtime.app
@@ -93,12 +101,62 @@ integrationTest(
       })
       expect(verified.status).toBe(200)
       expect(await verified.json()).toMatchObject({ attempt: { status: "verified" } })
-      const state = await app.request("/api/identity-verification/me", { headers: { cookie } })
-      const summary = z
-        .object({ version: z.number(), canAccessBusiness: z.boolean() })
-        .parse(await state.json())
-      expect(summary.canAccessBusiness).toBe(true)
+      const pending = await app.request("/api/identity-verification/me", { headers: { cookie } })
+      expect(await pending.json()).toMatchObject({
+        status: "pending_face",
+        canAccessBusiness: false,
+      })
+      const finishFace = async (sessionCookie: string) => {
+        const started = await app.request("http://localhost/api/identity-verification/face", {
+          method: "POST",
+          headers: {
+            cookie: sessionCookie,
+            Origin: "http://localhost",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ metaInfo: JSON.stringify({ zimVer: "3.0.0" }) }),
+        })
+        expect(started.status).toBe(200)
+        const done = await app.request("http://localhost/api/identity-verification/face/result", {
+          method: "POST",
+          headers: { cookie: sessionCookie, Origin: "http://localhost" },
+        })
+        expect(done.status).toBe(200)
+        return z
+          .object({ version: z.number(), canAccessBusiness: z.boolean(), status: z.string() })
+          .parse(await done.json())
+      }
+      const summary = await finishFace(cookie)
+      expect(summary).toMatchObject({ status: "verified", canAccessBusiness: true })
       const platform = await login("platform@example.test")
+      expect(
+        (
+          await app.request("/api/platform/identity-verifications", {
+            headers: { cookie: platform },
+          })
+        ).status,
+      ).toBe(403)
+      const platformForm = new FormData()
+      platformForm.append("frontImage", new File([image], "synthetic.png", { type: "image/png" }))
+      platformForm.append("consentVersion", ConsentVersion)
+      platformForm.append("consentAccepted", "true")
+      const platformVerified = await app.request(
+        "http://localhost/api/identity-verification/attempts",
+        {
+          method: "POST",
+          headers: {
+            cookie: platform,
+            Origin: "http://localhost",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          body: platformForm,
+        },
+      )
+      expect(platformVerified.status).toBe(200)
+      expect(await finishFace(platform)).toMatchObject({
+        status: "verified",
+        canAccessBusiness: true,
+      })
       const unbound = await app.request(
         `http://localhost/api/platform/identity-verifications/${tenantId}/unbind`,
         {
@@ -124,7 +182,7 @@ integrationTest(
       expect(
         (await app.request("/api/auth/session", { headers: { cookie: platform } })).status,
       ).toBe(200)
-      expect(calls).toBe(1)
+      expect(calls).toBe(2)
       expect((await app.request("/agent/heartbeat", { method: "POST" })).status).toBe(401)
       expect((await app.request("/api/pay/alipay/notify", { method: "POST" })).status).not.toBe(403)
     } finally {

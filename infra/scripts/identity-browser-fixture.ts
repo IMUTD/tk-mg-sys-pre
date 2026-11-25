@@ -12,9 +12,10 @@ const passwordHash = await Bun.password.hash("identity-fixture-only")
 await database.client`insert into app_user(id,email,display_name,password_hash,role,provisioned_by,enabled,is_platform) values
   (${tenant},'tenant@identity.test','测试管理员',${passwordHash},'administrator','init-tool',true,false),
   (${platform},'platform@identity.test','测试平台',${passwordHash},'administrator','sys',true,true),
-  (${systemActor},'system@identity.test','系统审计',${passwordHash},'administrator','sys',false,false)`
+  (${systemActor},${`system-${systemActor}@execution.internal`},'系统审计',${passwordHash},'administrator','sys',false,true)`
 await database.client`insert into access_group(id,name) values(${group},'identity-fixture')`
 await database.client`insert into user_group(user_id,group_id) values(${tenant},${group}),(${platform},${group})`
+let calls = 0
 const application = createProductionApp({
   databaseUrl: getTestDatabaseUrl(),
   redisUrl: "redis://127.0.0.1:6379",
@@ -25,16 +26,30 @@ const application = createProductionApp({
     ADMIN_IDENTITY_MODE: "enforced",
     ALIBABA_CLOUD_ACCESS_KEY_ID: "synthetic-fixture",
     ALIBABA_CLOUD_ACCESS_KEY_SECRET: "synthetic-fixture",
+    ALIYUN_FACE_SCENE_ID: "1000000001",
     IDENTITY_HMAC_KEY: "12345678901234567890123456789012",
   }),
   identityProvider: {
-    verify: async () => ({
-      status: "verified",
-      name: "测试",
-      number: "11010519491231002X",
-      code: "200",
-      bizCode: "1",
-      requestId: "synthetic-browser-result",
+    verify: async () => {
+      const numbers = ["11010519491231002X", "110105194912310038"] as const
+      const number = numbers[calls] ?? numbers[1]
+      calls += 1
+      return {
+        status: "verified",
+        name: "测试人",
+        number,
+        code: "200",
+        bizCode: "1",
+        requestId: "synthetic-browser-result",
+      }
+    },
+    startFace: async () => ({
+      certifyId: `synthetic-face-${calls}`,
+      certifyUrl: "https://t.aliyun.com/synthetic-face",
+    }),
+    describeFace: async () => ({
+      status: "passed",
+      requestId: "synthetic-face-result",
     }),
   },
 })

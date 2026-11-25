@@ -35,6 +35,7 @@ export const IdentityAccessSchema = z.object({
   status: z.enum([
     "unverified",
     "verifying",
+    "pending_face",
     "verified",
     "rejected",
     "error",

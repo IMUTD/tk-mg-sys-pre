@@ -1,4 +1,5 @@
 import type { Sql, TransactionSql } from "postgres"
+import type { SecretCipher } from "../../lib/crypto"
 import type { IdentityConfig } from "./config"
 import { identityProviderAvailable } from "./config"
 import {
@@ -8,6 +9,28 @@ import {
   type IdentityStatus,
   type IdentitySummary,
 } from "./types"
+
+export const maskIdentityName = (name: string): string => {
+  const chars = [...name.trim()]
+  if (chars.length <= 1) return "*"
+  if (chars.length === 2) return `${chars[0]}*`
+  return `${chars[0]}${"*".repeat(Math.min(chars.length - 2, 5))}${chars.at(-1)}`
+}
+
+export const maskIdentityNumber = (number: string): string => {
+  const trimmed = number.trim()
+  if (trimmed.length <= 8) return "*".repeat(trimmed.length)
+  return `${trimmed.slice(0, 4)}${"*".repeat(trimmed.length - 8)}${trimmed.slice(-4)}`
+}
+
+const decryptSafe = (cipher: SecretCipher | undefined, encrypted: string | null | undefined) => {
+  if (cipher === undefined || encrypted === undefined || encrypted === null) return null
+  try {
+    return cipher.decrypt(encrypted)
+  } catch {
+    return null
+  }
+}
 
 export type IdentitySql = Sql | TransactionSql
 export type Actor = {
@@ -20,17 +43,23 @@ export type Actor = {
   readonly email: string
   readonly displayName: string
 }
+export const FACE_TTL_MS = 35 * 60_000
 export type Binding = {
   readonly status: IdentityStatus
   readonly version: number
   readonly currentAttemptId: string | null
+  readonly encryptedName?: string | null
+  readonly encryptedNumber?: string | null
   readonly maskedName: string | null
   readonly maskedNumber: string | null
   readonly lastErrorCode: string | null
   readonly verifiedAt: Date | null
+  readonly faceCertifyId?: string | null
+  readonly faceStartedAt?: Date | null
 }
-export const eligible = (actor: Actor): boolean =>
-  actor.role === "administrator" && actor.provisionedBy === "init-tool"
+const systemActorEmail =
+  /^system-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@(?:execution\.internal|tk-mg\.internal)$/i
+export const eligible = (actor: Actor): boolean => !systemActorEmail.test(actor.email)
 export const platform = (actor: Actor): boolean =>
   actor.enabled && actor.role === "administrator" && actor.isPlatform
 export const actorById = async (sql: IdentitySql, userId: string, lock = false): Promise<Actor> => {
@@ -54,16 +83,20 @@ export const bindingByUser = async (
 ): Promise<Binding> => {
   const rows = await sql<
     Binding[]
-  >`select status,version,current_attempt_id as "currentAttemptId",masked_name as "maskedName",masked_number as "maskedNumber",last_error_code as "lastErrorCode",verified_at as "verifiedAt" from admin_identity_verification where user_id=${userId} ${lock ? sql`for update` : sql``}`
+  >`select status,version,current_attempt_id as "currentAttemptId",encrypted_name as "encryptedName",encrypted_number as "encryptedNumber",masked_name as "maskedName",masked_number as "maskedNumber",last_error_code as "lastErrorCode",verified_at as "verifiedAt",face_certify_id as "faceCertifyId",face_started_at as "faceStartedAt" from admin_identity_verification where user_id=${userId} ${lock ? sql`for update` : sql``}`
   return (
     rows[0] ?? {
       status: "unverified",
       version: 0,
       currentAttemptId: null,
+      encryptedName: null,
+      encryptedNumber: null,
       maskedName: null,
       maskedNumber: null,
       lastErrorCode: null,
       verifiedAt: null,
+      faceCertifyId: null,
+      faceStartedAt: null,
     }
   )
 }
@@ -71,10 +104,30 @@ export const summary = (
   actor: Actor,
   binding: Binding,
   config: IdentityConfig,
+  now = new Date(),
+  cipher?: SecretCipher,
 ): IdentitySummary => {
   const required = eligible(actor) && config.mode === "enforced"
+  const decryptedName = decryptSafe(cipher, binding.encryptedName)
+  const decryptedNumber = decryptSafe(cipher, binding.encryptedNumber)
+  const maskedName = decryptedName !== null ? maskIdentityName(decryptedName) : binding.maskedName
+  const maskedNumber =
+    decryptedNumber !== null ? maskIdentityNumber(decryptedNumber) : binding.maskedNumber
+  const faceInProgress =
+    binding.status === "pending_face" &&
+    binding.faceCertifyId !== undefined &&
+    binding.faceCertifyId !== null &&
+    binding.faceStartedAt !== undefined &&
+    binding.faceStartedAt !== null &&
+    now.getTime() - binding.faceStartedAt.getTime() <= FACE_TTL_MS
   return {
-    ...binding,
+    version: binding.version,
+    currentAttemptId: binding.currentAttemptId,
+    maskedName,
+    maskedNumber,
+    lastErrorCode: binding.lastErrorCode,
+    verifiedAt: binding.verifiedAt,
+    faceInProgress,
     mode: config.mode,
     required,
     canVerify: actor.enabled && eligible(actor) && config.mode !== "off",

@@ -22,6 +22,7 @@ const row: PlatformIdentity = {
   maskedNumber: "1101**********1234",
   lastErrorCode: null,
   verifiedAt: "2026-11-05T00:00:00Z",
+  faceInProgress: false,
   providerAvailable: true,
   consentVersion: "2026-11-05-v1",
 }
@@ -59,5 +60,27 @@ describe("platform identity management", () => {
         expect.any(String),
       ),
     )
+  })
+  it("allows platform unbinding for an account waiting on face verification", async () => {
+    const pendingRow: PlatformIdentity = {
+      ...row,
+      status: "pending_face",
+      canAccessBusiness: false,
+      verifiedAt: null,
+      faceInProgress: true,
+    }
+    const api = {
+      ...identityApi,
+      list: async () => ({ items: [pendingRow], total: 1, page: 1, pageSize: 20 }),
+    }
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <PlatformIdentityPage viewerId="platform" api={api} />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText("待人脸识别")).toBeVisible()
+    expect(screen.getByRole("button", { name: "解除绑定" })).toBeEnabled()
   })
 })

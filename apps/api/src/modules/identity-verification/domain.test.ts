@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
 import { normalizeIdentityNumber, parseProviderResponse } from "./provider-result"
+import { maskIdentityName, maskIdentityNumber } from "./repository"
 
 describe("identity provider boundary", () => {
   it("normalizes a valid trailing x when checksum is valid", () => {
@@ -84,4 +85,12 @@ it("maps provider repeated-call limits without reporting identity mismatch", () 
   const result = parseProviderResponse({ code: "403" })
   // Then
   expect(result).toMatchObject({ status: "error", errorCode: "rate_limited" })
+})
+it("masks identity names with surname and final given character and keeps first/last 4 ID digits", () => {
+  expect(maskIdentityName("张")).toBe("*")
+  expect(maskIdentityName("张三")).toBe("张*")
+  expect(maskIdentityName("张三丰")).toBe("张*丰")
+  expect(maskIdentityName("欧阳娜娜")).toBe("欧**娜")
+  expect(maskIdentityName("欧阳明日月")).toBe("欧***月")
+  expect(maskIdentityNumber("11010519491231002X")).toBe("1101**********002X")
 })

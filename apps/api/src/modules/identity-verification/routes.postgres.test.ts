@@ -5,7 +5,7 @@ import { Role } from "../../lib/authorization"
 import { createAuthService, createInMemoryAuthRepository } from "../auth/service"
 import { registerIdentityRoutes } from "./routes"
 import { firstUserId, platformId, setupIdentity } from "./test-fixtures"
-import { ConsentVersion } from "./types"
+import { ConsentVersion, type IdentityProvider } from "./types"
 
 const integration = hasConfiguredTestDatabase ? it : it.skip
 let database: MigratedTestDatabase | null = null
@@ -13,8 +13,8 @@ afterEach(async () => {
   await database?.close()
   database = null
 })
-const setup = async () => {
-  const fixture = await setupIdentity()
+const setup = async (provider?: IdentityProvider) => {
+  const fixture = await setupIdentity(provider)
   database = fixture.database
   const authService = createAuthService(
     createInMemoryAuthRepository([
@@ -100,9 +100,69 @@ integration("verifies through HTTP and exposes only masked identity", async () =
   expect(response.headers.get("cache-control")).toBe("no-store")
   expect(state.headers.get("cache-control")).toBe("no-store")
   const text = await state.text()
-  expect(text).toContain('"status":"verified"')
+  expect(text).toContain('"status":"pending_face"')
   expect(text).not.toContain("11010519491231002X")
   expect(text).not.toContain("张三")
   expect(text).not.toContain("encrypted")
   expect(text).not.toContain("hmac")
 })
+integration(
+  "completes face verification over HTTP and rejects invalid metaInfo or foreign origin",
+  async () => {
+    let receivedClientType: string | undefined
+    const { app, cookie, form } = await setup({
+      verify: async () => ({
+        status: "verified",
+        name: "张三",
+        number: "11010519491231002X",
+        code: "200",
+        bizCode: "1",
+        requestId: "doc-req",
+      }),
+      startFace: async (input) => {
+        receivedClientType = input.clientType
+        return { certifyId: "http-face-certify-id", certifyUrl: "https://t.aliyun.com/face" }
+      },
+      describeFace: async () => ({ status: "passed", requestId: "face-ok" }),
+    })
+    const doc = await app.request("http://localhost/api/identity-verification/attempts", {
+      method: "POST",
+      headers: { cookie, origin: "http://localhost", "Idempotency-Key": "attempt-face-http" },
+      body: form(),
+    })
+    expect(doc.status).toBe(200)
+    const crossSite = await app.request("http://localhost/api/identity-verification/face", {
+      method: "POST",
+      headers: { cookie, origin: "https://evil.example", "Content-Type": "application/json" },
+      body: JSON.stringify({ metaInfo: JSON.stringify({ zimVer: "3.0.0" }) }),
+    })
+    expect(crossSite.status).toBe(403)
+    const invalidMeta = await app.request("http://localhost/api/identity-verification/face", {
+      method: "POST",
+      headers: { cookie, origin: "http://localhost", "Content-Type": "application/json" },
+      body: JSON.stringify({ metaInfo: "not-json" }),
+    })
+    expect(invalidMeta.status).toBe(400)
+    const started = await app.request("http://localhost/api/identity-verification/face", {
+      method: "POST",
+      headers: { cookie, origin: "http://localhost", "Content-Type": "application/json" },
+      body: JSON.stringify({ clientType: "WEB", metaInfo: JSON.stringify({ zimVer: "3.0.0" }) }),
+    })
+    expect(started.status).toBe(200)
+    expect(receivedClientType).toBe("WEB")
+    const mePending = await app.request("/api/identity-verification/me", { headers: { cookie } })
+    const pendingText = await mePending.text()
+    expect(pendingText).toContain('"faceInProgress":true')
+    expect(pendingText).not.toContain("http-face-certify-id")
+    const finished = await app.request("http://localhost/api/identity-verification/face/result", {
+      method: "POST",
+      headers: { cookie, origin: "http://localhost" },
+    })
+    expect(finished.status).toBe(200)
+    expect(await finished.json()).toMatchObject({
+      status: "verified",
+      canAccessBusiness: true,
+      faceInProgress: false,
+    })
+  },
+)

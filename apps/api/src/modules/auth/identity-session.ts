@@ -8,6 +8,7 @@ export type IdentityAccess = {
   readonly status:
     | "unverified"
     | "verifying"
+    | "pending_face"
     | "verified"
     | "rejected"
     | "error"

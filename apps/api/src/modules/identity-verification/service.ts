@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto"
 import { completeAttempt } from "./completion"
+import { completeFaceVerification, startFaceVerification } from "./face"
 import { providerFailure } from "./provider"
 import { listIdentities, listUnbindings } from "./queries"
 import {
@@ -25,11 +26,18 @@ import { idempotencySchema, unbindIdentity } from "./unbind"
 import { decodeIdentityImage, readIdentityImage } from "./upload"
 
 export const createIdentityService = (dependencies: IdentityDependencies): IdentityService => {
-  const { sql, config, provider } = dependencies
+  const { sql, cipher, config, provider } = dependencies
   const clock = dependencies.clock ?? (() => new Date())
   const getSummary = async (userId: string) => {
-    await expireForUser(sql, userId, clock())
-    return summary(await actorById(sql, userId), await bindingByUser(sql, userId), config)
+    const now = clock()
+    await expireForUser(sql, userId, now)
+    return summary(
+      await actorById(sql, userId),
+      await bindingByUser(sql, userId),
+      config,
+      now,
+      cipher,
+    )
   }
   return {
     getAccess: getSummary,
@@ -87,6 +95,8 @@ export const createIdentityService = (dependencies: IdentityDependencies): Ident
         clearTimeout(timeout)
       }
     },
+    startFace: (input) => startFaceVerification(dependencies, input),
+    completeFace: (userId) => completeFaceVerification(dependencies, userId),
     getAttempt: async (userId, attemptId) => {
       requireSelf(await actorById(sql, userId))
       await expireForUser(sql, userId, clock())
@@ -95,7 +105,7 @@ export const createIdentityService = (dependencies: IdentityDependencies): Ident
     list: async (actorId, query) => {
       requirePlatform(await actorById(sql, actorId))
       await cleanupExpired()
-      return listIdentities(sql, config, actorId, query)
+      return listIdentities(sql, config, actorId, query, cipher)
     },
     listAttempts: async (actorId, userId) => {
       requirePlatform(await actorById(sql, actorId))

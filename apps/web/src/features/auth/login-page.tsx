@@ -76,17 +76,14 @@ export const LoginPage = (): ReactNode => {
   }
 
   if (session.kind === "authenticated") {
-    const destination = destinationFromState(location.state)
-    return (
-      <Navigate
-        replace
-        to={
-          canViewPage(session.user.scope.role, destination, session.user.scope.pages)
-            ? destination
-            : firstAccessiblePath(session.user.scope.role, session.user.scope.pages)
-        }
-      />
-    )
+    const requested = destinationFromState(location.state)
+    const destination =
+      session.user.identity?.canAccessBusiness === false
+        ? "/profile"
+        : canViewPage(session.user.scope.role, requested, session.user.scope.pages)
+          ? requested
+          : firstAccessiblePath(session.user.scope.role, session.user.scope.pages)
+    return <Navigate replace to={destination} />
   }
 
   return (

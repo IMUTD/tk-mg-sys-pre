@@ -32,7 +32,7 @@ integration("rolls back unbind and session revocation when its audit cannot be s
       operatorPassword: "operator-password",
     }),
   ).rejects.toMatchObject({ code: "P0001" })
-  expect(await service.getAccess(firstUserId)).toMatchObject({ status: "verified", version: 1 })
+  expect(await service.getAccess(firstUserId)).toMatchObject({ status: "pending_face", version: 1 })
   expect(
     await sql`select id from app_session where user_id=${firstUserId} and revoked_at is null`,
   ).toHaveLength(1)

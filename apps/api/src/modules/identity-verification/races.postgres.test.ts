@@ -134,7 +134,7 @@ integration("does not remove a newer binding when unbind version is stale", asyn
   await expect(
     service.unbind({ ...unbind(1), idempotencyKey: "another-unbind" }),
   ).rejects.toMatchObject({ code: "stale_version" })
-  expect(await service.getAccess(firstUserId)).toMatchObject({ status: "verified", version: 3 })
+  expect(await service.getAccess(firstUserId)).toMatchObject({ status: "pending_face", version: 3 })
 })
 integration("retains verified identity when an account is disabled", async () => {
   // Given
@@ -144,7 +144,7 @@ integration("retains verified identity when an account is disabled", async () =>
   await sql`update app_user set enabled=false where id=${firstUserId}`
   // Then
   expect(await service.getAccess(firstUserId)).toMatchObject({
-    status: "verified",
+    status: "pending_face",
     canAccessBusiness: false,
     version: 1,
   })

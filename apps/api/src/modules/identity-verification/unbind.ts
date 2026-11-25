@@ -67,7 +67,7 @@ export const unbindIdentity = async (
       return { status: "unbound", version: binding.version, replayed: false } satisfies UnbindResult
     const version = binding.version + 1
     await tx`update identity_verification_attempt set status='superseded',error_code='identity_unbound',finished_at=${now} where user_id=${input.userId} and status='verifying'`
-    await tx`update admin_identity_verification set status='unbound',version=${version},current_attempt_id=null,encrypted_name=null,encrypted_number=null,masked_name=null,masked_number=null,cert_no_hmac=null,hmac_key_version=null,verified_at=null,last_error_code=null,updated_at=${now} where user_id=${input.userId}`
+    await tx`update admin_identity_verification set status='unbound',version=${version},current_attempt_id=null,encrypted_name=null,encrypted_number=null,masked_name=null,masked_number=null,cert_no_hmac=null,hmac_key_version=null,verified_at=null,face_certify_id=null,face_started_at=null,last_error_code=null,updated_at=${now} where user_id=${input.userId}`
     await tx`update app_session set revoked_at=${now} where user_id=${input.userId} and revoked_at is null`
     await writeAudit(tx, input.actorId, input.userId, "identity.unbind", "success", {
       idempotencyKey: input.idempotencyKey,
