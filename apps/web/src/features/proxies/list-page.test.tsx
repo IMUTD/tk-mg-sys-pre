@@ -60,10 +60,15 @@ const proxyApi = (): ProxiesApi => {
 beforeEach(mockLabelCatalog)
 afterEach(() => vi.restoreAllMocks())
 
-const renderPage = (canWrite = true): void => {
+const renderPage = (canWrite = true, canDelete = false): void => {
   render(
     <AntdApp>
-      <ProxiesListPage canWrite={canWrite} groupIds={[groupId]} api={proxyApi()} />
+      <ProxiesListPage
+        canDelete={canDelete}
+        canWrite={canWrite}
+        groupIds={[groupId]}
+        api={proxyApi()}
+      />
     </AntdApp>,
   )
 }
@@ -81,7 +86,7 @@ describe("ProxiesListPage", () => {
     expect(screen.queryByRole("columnheader", { name: "模式" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "搜索" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "新增" })).toBeVisible()
-    expect(screen.getByRole("button", { name: "批量导入" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "导入" })).toBeVisible()
     expect(screen.getByRole("button", { name: "购买代理" })).toBeVisible()
     expect(screen.getByRole("button", { name: "常见问题" })).toBeVisible()
     expect(screen.getByRole("columnheader", { name: "IP端口" })).toBeVisible()
@@ -106,22 +111,52 @@ describe("ProxiesListPage", () => {
     expect(screen.getByRole("button", { name: "购买代理" })).toBeEnabled()
     expect(screen.queryByRole("button", { name: "新增" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "修改" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "批量导入" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "导入" })).not.toBeInTheDocument()
   })
 
-  it("imports SOCKS lines without rendering passwords", async () => {
+  it("imports SOCKS lines via pasted text and custom delimiter without rendering passwords", async () => {
     const user = userEvent.setup()
     renderPage()
     await screen.findByText("华东代理")
 
-    await user.click(screen.getByRole("button", { name: "批量导入" }))
+    await user.click(screen.getByRole("button", { name: "导入" }))
     const dialog = await screen.findByRole("dialog")
     await user.type(within(dialog).getByLabelText("代理内容"), "10.0.0.9|9090|imp-user|imp-pass")
+    expect(await within(dialog).findByText("已解析 1 条代理，可以导入")).toBeVisible()
     await user.click(within(dialog).getByRole("button", { name: "确认导入" }))
 
     expect(await screen.findByText("导入成功！共导入 1 条代理")).toBeVisible()
     expect(screen.getByText("10.0.0.9:9090")).toBeVisible()
     expect(screen.queryByText("imp-pass")).not.toBeInTheDocument()
+  })
+
+  it("imports proxies from an uploaded text file using a custom delimiter", async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText("华东代理")
+
+    await user.click(screen.getByRole("button", { name: "导入" }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByText("文件导入", { exact: true }))
+    await user.click(within(dialog).getByLabelText("字段分隔符"))
+    await user.click(await screen.findByText("自定义", { exact: true }))
+    const customInput = within(dialog).getByLabelText("自定义分隔符")
+    await user.clear(customInput)
+    await user.type(customInput, ";")
+    const file = new File(
+      ["198.51.100.8;8081;file-user;file-pass\n198.51.100.9;8082;file-user2;file-pass2"],
+      "proxies.txt",
+      { type: "text/plain" },
+    )
+    await user.upload(within(dialog).getByLabelText("选择代理文件"), file)
+    expect(await within(dialog).findByText("proxies.txt")).toBeVisible()
+    expect(await within(dialog).findByText("已解析 2 条代理，可以导入")).toBeVisible()
+    await user.click(within(dialog).getByRole("button", { name: "确认导入" }))
+
+    expect(await screen.findByText("导入成功！共导入 2 条代理")).toBeVisible()
+    expect(screen.getByText("198.51.100.8:8081")).toBeVisible()
+    expect(screen.getByText("198.51.100.9:8082")).toBeVisible()
+    expect(screen.queryByText("file-pass")).not.toBeInTheDocument()
   })
 
   it("edits the selected proxy remark", async () => {
@@ -139,6 +174,38 @@ describe("ProxiesListPage", () => {
 
     expect(await screen.findByText("修改成功")).toBeVisible()
     expect(await screen.findByText("备用线路-改")).toBeVisible()
+  })
+
+  it("creates, searches, and deletes a proxy", async () => {
+    const user = userEvent.setup()
+    renderPage(true, true)
+    await screen.findByText("华东代理")
+
+    await user.click(screen.getByRole("button", { name: "新增" }))
+    const createDialog = await screen.findByRole("dialog")
+    await user.type(within(createDialog).getByLabelText("IP"), "203.0.113.55")
+    await user.type(within(createDialog).getByLabelText("端口"), "1088")
+    await user.type(within(createDialog).getByLabelText("账号"), "crud-user")
+    await user.type(within(createDialog).getByLabelText("密码"), "crud-secret")
+    await user.click(within(createDialog).getByRole("button", { name: "确认" }))
+
+    expect(await screen.findByText("新增成功")).toBeVisible()
+    expect(await screen.findByText("203.0.113.55:1088")).toBeVisible()
+    expect(screen.queryByText("crud-secret")).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText("搜索"), "203.0.113.55")
+    expect(screen.getByText("203.0.113.55:1088")).toBeVisible()
+    expect(screen.queryByText("华东代理")).not.toBeInTheDocument()
+
+    await user.click(screen.getByLabelText("选择 203.0.113.55:1088"))
+    const toolbar = document.querySelector(".resource-crud-toolbar")
+    if (!(toolbar instanceof HTMLElement)) throw new Error("missing toolbar")
+    await user.click(within(toolbar).getByRole("button", { name: "删除" }))
+    const deleteDialog = await screen.findByRole("dialog")
+    await user.click(within(deleteDialog).getByRole("button", { name: "确定" }))
+
+    expect(await screen.findByText("删除成功")).toBeVisible()
+    expect(screen.queryByText("203.0.113.55:1088")).not.toBeInTheDocument()
   })
 
   it("opens FAQ and locally detects a seed proxy", async () => {

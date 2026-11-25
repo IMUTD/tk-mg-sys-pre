@@ -97,10 +97,13 @@ export const proxyWriteInput = (
     if (node?.uuid === undefined) throw new Error("加速节点不属于当前权限组")
     return node.uuid
   }
-  const expiration =
-    record.expiredTime === null
-      ? null
-      : new Date(record.expiredTime.replace(" ", "T")).toISOString()
+  const expiration = (() => {
+    if (record.expiredTime === null || record.expiredTime.trim().length === 0) return null
+    const parsed = new Date(record.expiredTime.trim().replace(" ", "T"))
+    if (Number.isNaN(parsed.getTime()))
+      throw new Error("有效期格式不正确，请使用 YYYY-MM-DD HH:mm:ss")
+    return parsed.toISOString()
+  })()
   return {
     name: record.remark || record.apiName || record.ip || "V2",
     endpoint: `${record.ip.includes(":") ? `[${record.ip}]` : record.ip}:${record.port || "443"}`,

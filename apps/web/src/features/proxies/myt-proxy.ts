@@ -7,6 +7,19 @@ export const PROXY_TYPE_OPTIONS = [
   { label: "SOCKS5", value: "2" },
 ] as const
 
+export const PROXY_IMPORT_DELIMITER_OPTIONS = [
+  { label: "自动识别 (| : , Tab ----)", value: "auto" },
+  { label: "竖线 (|)", value: "|" },
+  { label: "冒号 (:)", value: ":" },
+  { label: "逗号 (,)", value: "," },
+  { label: "制表符 (Tab)", value: "\t" },
+  { label: "空格", value: " " },
+  { label: "四连横线 (----)", value: "----" },
+  { label: "自定义", value: "custom" },
+] as const
+
+export type ProxyImportDelimiterPreset = (typeof PROXY_IMPORT_DELIMITER_OPTIONS)[number]["value"]
+
 export const ENABLE_OPTIONS = [
   { label: "启用", value: "true" },
   { label: "停用", value: "false" },
@@ -33,7 +46,7 @@ export const PROXY_FAQS = [
     key: "import",
     question: "如何导入代理？",
     answer:
-      "SOCKS5 / HTTP 每行一条，格式为 IP|端口|用户名|密码 或 IP:端口:用户名:密码。V2 使用 vmess:// 或 vless:// 链接，一行一条。",
+      "支持粘贴文本或导入 .txt / .csv 文件，每行一条代理，可选择或自定义字段分隔符（默认自动识别 |、:、,、Tab、----）。SOCKS5 / HTTP 字段顺序为 IP、端口、用户名、密码（可追加备注、分组）；V2 每行一条 vmess:// 或 vless:// 链接。",
   },
   {
     key: "dynamic",
@@ -157,6 +170,7 @@ export type DetectOptions = {
 export type ImportProxyInput = {
   autoSeq: boolean
   content: string
+  delimiter?: string
   expiredTime: string | null
   proxyType: ProxyKind
   remark: string
@@ -166,6 +180,11 @@ export type ImportProxyInput = {
   tun: boolean
   turbo: boolean
   type: ProxyType
+}
+
+export type ParsedProxyImport = {
+  readonly items: readonly MytProxy[]
+  readonly invalidLines: readonly { readonly lineNumber: number; readonly raw: string }[]
 }
 
 export type BatchUpdatePatch = {
@@ -501,42 +520,118 @@ export const applyCheckResult = (
   return { failed, proxies: next, succeeded }
 }
 
+const isValidPort = (value: string): boolean => {
+  if (!/^\d{1,5}$/.test(value)) return false
+  const parsed = Number(value)
+  return parsed >= 1 && parsed <= 65535
+}
+
+const detectDelimiter = (line: string): string => {
+  if (line.includes("----")) return "----"
+  if (line.includes("|")) return "|"
+  if (line.includes("\t")) return "\t"
+  if (line.includes(",")) return ","
+  if (line.includes(":")) return ":"
+  if (/\s+/.test(line)) return " "
+  return ":"
+}
+
+const splitFields = (line: string, delimiter: string): string[] => {
+  if (delimiter === " ") return line.split(/\s+/)
+  if (delimiter === ":" && line.startsWith("[")) {
+    const closeBracket = line.indexOf("]")
+    if (closeBracket > 1) {
+      const host = line.slice(1, closeBracket)
+      const rest = line.slice(closeBracket + 1)
+      if (rest.startsWith(":")) return [host, ...rest.slice(1).split(":")]
+    }
+  }
+  return line.split(delimiter)
+}
+
 const parseHostPortLine = (
   line: string,
-): { ip: string; password: string; port: string; username: string } | null => {
+  delimiter?: string,
+): {
+  ip: string
+  password: string
+  port: string
+  remark: string
+  tag: string
+  username: string
+} | null => {
   const trimmed = line.trim()
   if (trimmed.length === 0) return null
-  const parts = trimmed.includes("|") ? trimmed.split("|") : trimmed.split(":")
+  const activeDelimiter =
+    delimiter === undefined || delimiter.length === 0 || delimiter === "auto"
+      ? detectDelimiter(trimmed)
+      : delimiter
+  const parts = splitFields(trimmed, activeDelimiter).map((part) => part.trim())
   if (parts.length < 2) return null
-  const [ip, port, username = "", password = ""] = parts
-  if (ip === undefined || port === undefined || ip.length === 0 || port.length === 0) return null
-  return { ip: ip.trim(), password: password.trim(), port: port.trim(), username: username.trim() }
+  const [ip, port, username = "", password = "", remark = "", tag = ""] = parts
+  if (ip === undefined || port === undefined || ip.length === 0 || !isValidPort(port)) return null
+  return { ip, password, port, remark, tag, username }
 }
 
 const parseV2Line = (
   line: string,
-): { extra: string; ip: string; port: string; username: string } => {
+  delimiter?: string,
+): {
+  extra: string
+  ip: string
+  port: string
+  remark: string
+  tag: string
+  username: string
+} | null => {
+  const trimmed = line.trim()
+  let link = trimmed
+  let remark = ""
+  let tag = ""
+  if (
+    delimiter !== undefined &&
+    delimiter.length > 0 &&
+    delimiter !== "auto" &&
+    delimiter !== ":" &&
+    trimmed.includes(delimiter)
+  ) {
+    const parts = splitFields(trimmed, delimiter).map((part) => part.trim())
+    link = parts[0] ?? trimmed
+    remark = parts[1] ?? ""
+    tag = parts[2] ?? ""
+  }
+  if (!/^(?:vmess|vless):\/\//i.test(link)) return null
   try {
-    const url = new URL(line)
+    const url = new URL(link)
     return {
-      extra: line,
+      extra: link,
       ip: url.hostname,
       port: url.port,
+      remark,
+      tag,
       username: decodeURIComponent(url.username),
     }
   } catch {
-    return { extra: line, ip: "", port: "", username: "" }
+    return { extra: link, ip: "", port: "", remark, tag, username: "" }
   }
 }
 
-export const importProxies = (input: ImportProxyInput, nextId: number, now: string): MytProxy[] => {
-  const lines = input.content
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-  return lines.map((line, index) => {
+export const parseImportProxies = (
+  input: ImportProxyInput,
+  nextId: number,
+  now: string,
+): ParsedProxyImport => {
+  const rawLines = input.content.replace(/^\uFEFF/, "").split(/\r?\n/)
+  const items: MytProxy[] = []
+  const invalidLines: { readonly lineNumber: number; readonly raw: string }[] = []
+  for (const [rawIndex, rawLine] of rawLines.entries()) {
+    const line = rawLine.trim()
+    if (line.length === 0) continue
+    const lineNumber = rawIndex + 1
+    const index = items.length
     const id = nextId + index
-    const tag = input.autoSeq && input.tag.length > 0 ? `${input.tag}-${index + 1}` : input.tag
+    const defaultTag =
+      input.autoSeq && input.tag.length > 0 ? `${input.tag}-${index + 1}` : input.tag
     const base = {
       ...emptyProxy(id, now),
       expiredTime: input.expiredTime,
@@ -544,38 +639,49 @@ export const importProxies = (input: ImportProxyInput, nextId: number, now: stri
       remark: input.remark,
       safe: input.safe,
       save: input.type === "0" ? false : input.save,
-      tag,
+      tag: defaultTag,
       tun: input.tun,
       turbo: input.type === "0" || input.turbo,
       type: input.type,
     }
     if (input.type === "0") {
-      const parsed = parseV2Line(line)
-      return {
+      const parsed = parseV2Line(line, input.delimiter)
+      if (parsed === null) {
+        invalidLines.push({ lineNumber, raw: line })
+        continue
+      }
+      items.push({
         ...base,
         extra: parsed.extra,
         ip: parsed.ip,
         port: parsed.port,
+        remark: parsed.remark.length > 0 ? parsed.remark : base.remark,
+        tag: parsed.tag.length > 0 ? parsed.tag : base.tag,
         username: parsed.username,
-      }
+      })
+      continue
     }
-    const parsed = parseHostPortLine(line)
+    const parsed = parseHostPortLine(line, input.delimiter)
     if (parsed === null) {
-      return {
-        ...base,
-        ip: line,
-        remark: input.remark.length > 0 ? input.remark : "无法解析的导入行",
-      }
+      invalidLines.push({ lineNumber, raw: line })
+      continue
     }
-    return {
+    items.push({
       ...base,
       ip: parsed.ip,
       password: parsed.password,
       port: parsed.port,
+      remark: parsed.remark.length > 0 ? parsed.remark : base.remark,
+      tag: parsed.tag.length > 0 ? parsed.tag : base.tag,
       username: parsed.username,
-    }
-  })
+    })
+  }
+  return { items, invalidLines }
 }
+
+export const importProxies = (input: ImportProxyInput, nextId: number, now: string): MytProxy[] => [
+  ...parseImportProxies(input, nextId, now).items,
+]
 
 export const editSelectedTag = (
   proxies: readonly MytProxy[],

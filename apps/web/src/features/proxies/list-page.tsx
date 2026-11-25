@@ -86,6 +86,7 @@ import { RemarkTags } from "../labels/remark-tags"
 
 type ProxiesListPageProps = {
   readonly groupIds?: readonly string[]
+  readonly groupOptions?: readonly { readonly label: string; readonly value: string }[]
   readonly api?: ProxiesApi
   readonly canDelete?: boolean
   readonly canWrite: boolean
@@ -114,6 +115,7 @@ export const ProxiesListPage = ({
   canDelete,
   canWrite,
   groupIds = noGroups,
+  groupOptions,
   api: providedApi,
 }: ProxiesListPageProps): ReactNode => {
   const allowDelete = canDelete === true
@@ -570,7 +572,11 @@ export const ProxiesListPage = ({
             <Select
               aria-label="代理权限组"
               onChange={setCreationGroup}
-              options={groupIds.map((id) => ({ label: id, value: id }))}
+              options={
+                groupOptions !== undefined && groupOptions.length > 0
+                  ? [...groupOptions]
+                  : groupIds.map((id) => ({ label: id, value: id }))
+              }
               style={{ width: 180 }}
               value={creationGroup}
               virtual={false}
@@ -587,6 +593,14 @@ export const ProxiesListPage = ({
                 type="primary"
               >
                 新增
+              </Button>
+              <Button
+                disabled={busy || creationGroup.length === 0}
+                icon={<UploadOutlined aria-hidden />}
+                onClick={() => setImportOpen(true)}
+                type="primary"
+              >
+                导入
               </Button>
               <Button disabled={selected.length !== 1} onClick={openEditSelected}>
                 修改
@@ -627,13 +641,6 @@ export const ProxiesListPage = ({
           </Button>
           {canWrite ? (
             <>
-              <Button
-                icon={<UploadOutlined aria-hidden />}
-                onClick={() => setImportOpen(true)}
-                type="primary"
-              >
-                批量导入
-              </Button>
               <Button
                 disabled={selected.length === 0}
                 onClick={() => setBatchAssignOpen(true)}

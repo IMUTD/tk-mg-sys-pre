@@ -7,12 +7,13 @@ import {
   emptyProxyQuery,
   expirePresetOptions,
   filterProxies,
-  proxyDetectedRegion,
-  UNDETECTED_REGION,
   genCurlCmd,
   importProxies,
+  parseImportProxies,
   proxiesToCsv,
+  proxyDetectedRegion,
   proxyTypeLabel,
+  UNDETECTED_REGION,
 } from "./myt-proxy"
 import { createTestProxies } from "./myt-proxy.test-fixtures"
 
@@ -38,7 +39,9 @@ describe("myt-proxy", () => {
     expect(noTag.map((item) => item.remark)).toEqual(["临时线路"])
     expect(socks.every((item) => item.type === "2")).toBe(true)
     expect(china.map((item) => item.id)).toEqual([101])
-    expect(proxyDetectedRegion(proxies[0]!)).toBe("CN")
+    const firstProxy = proxies[0]
+    if (firstProxy === undefined) throw new Error("missing first seed proxy")
+    expect(proxyDetectedRegion(firstProxy)).toBe("CN")
     expect(undetected.map((item) => item.id).sort()).toEqual([102, 103, 104, 105, 106])
     expect(search.map((item) => item.remark)).toEqual(["华东代理"])
     expect(expiring.map((item) => item.remark)).toEqual(["临时线路"])
@@ -124,7 +127,15 @@ describe("myt-proxy", () => {
         message: "proxy_online",
         mode: "detailed",
         ok: true,
-        results: [{ delay: 1, ok: true, response_body: { country: "jp", ip: "1.1.1.1" }, status: 200, url: "ip" }],
+        results: [
+          {
+            delay: 1,
+            ok: true,
+            response_body: { country: "jp", ip: "1.1.1.1" },
+            status: 200,
+            url: "ip",
+          },
+        ],
         status: 200,
         successes: 1,
         use_turbo: false,
@@ -158,5 +169,89 @@ describe("myt-proxy", () => {
     expect(
       genCurlCmd({ ip: "10.0.0.5", password: "x", port: "8080", type: "2", username: "u" }),
     ).toBe("curl -x socks5://u:x@10.0.0.5:8080 https://ipinfo.io")
+  })
+
+  it("parses multiple delimiters, custom delimiters, IPv6, and reports invalid lines", () => {
+    const base = {
+      autoSeq: false,
+      expiredTime: null,
+      proxyType: "static" as const,
+      remark: "默认备注",
+      safe: false,
+      save: false,
+      tag: "默认组",
+      tun: false,
+      turbo: false,
+      type: "2" as const,
+    }
+    const autoParsed = parseImportProxies(
+      {
+        ...base,
+        content: [
+          "\uFEFF203.0.113.10,8080,u1,p1,行内备注,行内分组",
+          "203.0.113.11\t9090\tu2\tp2",
+          "203.0.113.12----1080----u3----p3",
+          "[2001:db8::1]:1080:u4:p4",
+          "not-a-valid-line",
+        ].join("\n"),
+        delimiter: "auto",
+      },
+      1,
+      "2026-11-22 20:00:00",
+    )
+    expect(autoParsed.items).toHaveLength(4)
+    expect(autoParsed.items[0]).toMatchObject({
+      ip: "203.0.113.10",
+      port: "8080",
+      username: "u1",
+      password: "p1",
+      remark: "行内备注",
+      tag: "行内分组",
+    })
+    expect(autoParsed.items[1]).toMatchObject({
+      ip: "203.0.113.11",
+      port: "9090",
+      username: "u2",
+      password: "p2",
+      remark: "默认备注",
+      tag: "默认组",
+    })
+    expect(autoParsed.items[2]).toMatchObject({
+      ip: "203.0.113.12",
+      port: "1080",
+      username: "u3",
+      password: "p3",
+    })
+    expect(autoParsed.items[3]).toMatchObject({
+      ip: "2001:db8::1",
+      port: "1080",
+      username: "u4",
+      password: "p4",
+    })
+    expect(autoParsed.invalidLines).toEqual([{ lineNumber: 5, raw: "not-a-valid-line" }])
+
+    const customParsed = parseImportProxies(
+      {
+        ...base,
+        content: "198.51.100.1;8888;alice;secret\n198.51.100.2;8889",
+        delimiter: ";",
+      },
+      10,
+      "2026-11-22 20:00:00",
+    )
+    expect(customParsed.invalidLines).toEqual([])
+    expect(customParsed.items).toHaveLength(2)
+    expect(customParsed.items[0]).toMatchObject({
+      ip: "198.51.100.1",
+      port: "8888",
+      username: "alice",
+      password: "secret",
+    })
+    expect(customParsed.items[1]).toMatchObject({
+      ip: "198.51.100.2",
+      port: "8889",
+      username: "",
+      password: "",
+    })
   })
 })
