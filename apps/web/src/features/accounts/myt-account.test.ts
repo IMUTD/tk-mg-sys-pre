@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  accountPhone,
   accountStatistics,
   accountsToCsv,
   assignProxies,
@@ -9,6 +10,7 @@ import {
   hideMiddle,
   isRecentlyDeleted,
   mergeTransferKeys,
+  parseImportAccounts,
   recycleAccounts,
   resetBannedStatus,
   restoreAccounts,
@@ -234,5 +236,66 @@ describe("myt-account", () => {
       "2026-09-17 12:00:00",
     )
     expect(merged.filter((item) => item.transferKey.startsWith("ffff")).length).toBe(4)
+  })
+
+  it("parses imported accounts with ----, custom delimiters, optional phone and BOM", () => {
+    const sampleToken = "M.C521_BL2.0.U.MsaArtifacts.-DemoToken*abc!xyz$"
+    const sampleLine = `demo.user----demo-pass==----demo.mail@outlook.com----demo-mail-pass----00000000-0000-4000-8000-000000000001----${sampleToken}`
+    const parsed = parseImportAccounts(
+      {
+        app: "tiktok",
+        content: `\uFEFF${sampleLine}\nsecond.user----pass2----two@outlook.com----epass2----srv-2----tok-2----+15551234567\n----missing-username`,
+        delimiter: "auto",
+        region: "us",
+        remark: "批量导入",
+        tag: "美区",
+      },
+      100,
+      "2026-11-25 22:00:00",
+    )
+
+    expect(parsed.invalidLines).toEqual([{ lineNumber: 3, raw: "----missing-username" }])
+    expect(parsed.items).toHaveLength(2)
+    expect(parsed.items[0]).toMatchObject({
+      app: "tiktok",
+      id: 100,
+      password: "demo-pass==",
+      region: "US",
+      remark: "批量导入",
+      tag: "美区",
+      username: "demo.user",
+    })
+    expect(parsed.items[0]?.extra.task_param_copy.parsed_reg_resource).toEqual({
+      email: "demo.mail@outlook.com",
+      emailPassword: "demo-mail-pass",
+      msClientId: "00000000-0000-4000-8000-000000000001",
+      msToken: sampleToken,
+    })
+    expect(accountPhone(parsed.items[0] as NonNullable<(typeof parsed.items)[0]>)).toBe("")
+    expect(accountPhone(parsed.items[1] as NonNullable<(typeof parsed.items)[1]>)).toBe(
+      "+15551234567",
+    )
+
+    const customParsed = parseImportAccounts(
+      {
+        app: "instagram",
+        content: "ig.one;pw1;ig@outlook.com;ep1;cid1;tok1;13800138000",
+        delimiter: ";",
+        region: "",
+        remark: "",
+        tag: "",
+      },
+      200,
+      "2026-11-25 22:00:00",
+    )
+    expect(customParsed.invalidLines).toEqual([])
+    expect(customParsed.items[0]?.app).toBe("instagram")
+    expect(customParsed.items[0]?.extra.task_param_copy.parsed_reg_resource).toEqual({
+      email: "ig@outlook.com",
+      emailPassword: "ep1",
+      msClientId: "cid1",
+      msToken: "tok1",
+      phone: "13800138000",
+    })
   })
 })

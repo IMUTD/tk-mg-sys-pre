@@ -43,13 +43,15 @@ export const AccountFormDialog = ({
   record,
 }: AccountFormDialogProps): ReactNode => {
   const { message } = App.useApp()
-  const [app] = useState(record.app)
+  const isNew = record.id === 0
+  const [app, setApp] = useState(record.app)
   const [enable, setEnable] = useState(record.enable)
   const [fields, setFields] = useState<EditableParsedResourceField[]>(() =>
     parsedResourceFields(record.extra).map(toEditableField),
   )
   const [password, setPassword] = useState(record.password)
   const [proxyId, setProxyId] = useState<number | null>(record.proxyId)
+  const [region, setRegion] = useState(record.region)
   const [remark, setRemark] = useState(record.remark)
   const [status, setStatus] = useState(record.status)
   const [tag, setTag] = useState(record.tag)
@@ -59,8 +61,16 @@ export const AccountFormDialog = ({
   const used = proxyUsedCounts(accounts)
 
   const submit = (): void => {
-    if (uid.trim().length === 0) {
+    if (isNew && uid.trim().length === 0 && username.trim().length === 0) {
+      message.error("请至少填写账号或 uid")
+      return
+    }
+    if (!isNew && uid.trim().length === 0 && username.trim().length === 0) {
       message.error("uid不能为空")
+      return
+    }
+    if (tag.includes("+")) {
+      message.error("分组名称不能包含 + 符号")
       return
     }
     if (password.trim() === "******") {
@@ -87,12 +97,13 @@ export const AccountFormDialog = ({
       extra,
       password,
       proxyId,
+      region: region.trim(),
       remark,
       status,
-      tag,
+      tag: tag.trim(),
       totp,
       uid: uid.trim(),
-      username,
+      username: username.trim(),
     })
   }
 
@@ -110,7 +121,7 @@ export const AccountFormDialog = ({
       }
       onCancel={onCancel}
       open
-      title="编辑账号"
+      title={isNew ? "新增账号" : "编辑账号"}
       width={680}
     >
       <Form labelCol={{ style: { width: 80 } }} layout="horizontal" size="small">
@@ -121,10 +132,10 @@ export const AccountFormDialog = ({
             value={tag}
           />
         </Form.Item>
-        <Form.Item label="uid" required>
+        <Form.Item label="uid" required={!isNew}>
           <Input aria-label="uid" onChange={(event) => setUid(event.target.value)} value={uid} />
         </Form.Item>
-        <Form.Item label="账号">
+        <Form.Item label="账号" required={isNew}>
           <Input
             aria-label="账号"
             onChange={(event) => setUsername(event.target.value)}
@@ -228,6 +239,14 @@ export const AccountFormDialog = ({
             virtual={false}
           />
         </Form.Item>
+        <Form.Item label="归属地">
+          <Input
+            aria-label="归属地"
+            onChange={(event) => setRegion(event.target.value)}
+            placeholder="例如 US、JP"
+            value={region}
+          />
+        </Form.Item>
         <Form.Item label="用户备注">
           <RemarkSelect
             ariaLabel="用户备注"
@@ -238,10 +257,20 @@ export const AccountFormDialog = ({
           />
         </Form.Item>
         <Form.Item label="APP">
-          <Input
-            disabled
-            value={APP_OPTIONS.find((option) => option.value === app)?.label ?? app}
-          />
+          {isNew ? (
+            <Select
+              aria-label="APP"
+              onChange={setApp}
+              options={[...APP_OPTIONS]}
+              value={app}
+              virtual={false}
+            />
+          ) : (
+            <Input
+              disabled
+              value={APP_OPTIONS.find((option) => option.value === app)?.label ?? app}
+            />
+          )}
         </Form.Item>
       </Form>
     </Modal>

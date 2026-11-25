@@ -6,6 +6,7 @@ import {
   PlusOutlined,
   StarFilled,
   StarOutlined,
+  UploadOutlined,
 } from "@ant-design/icons"
 import {
   App,
@@ -16,6 +17,7 @@ import {
   Dropdown,
   Input,
   Popover,
+  Select,
   Space,
   Table,
   Tag,
@@ -70,6 +72,7 @@ import {
 } from "./batch-dialogs"
 import { accountWrite, applyCredential, toDeskAccount } from "./desk-account"
 import { AccountFormDialog } from "./form-dialog"
+import { AccountImportDialog } from "./import-dialog"
 import {
   ACCOUNT_EXPORT_LIMIT,
   type AccountBackType,
@@ -80,6 +83,7 @@ import {
   APP_OPTIONS,
   type AssignProxyMode,
   accountDevice,
+  accountPhone,
   accountProxy,
   accountStatistics,
   accountsToCsv,
@@ -96,6 +100,7 @@ import {
   editSelectedRegion,
   editSelectedRemark,
   editSelectedTag,
+  emptyAccount,
   emptyAccountQuery,
   filterAccounts,
   formatProxyOptionLabel,
@@ -129,6 +134,8 @@ type AccountsListPageProps = {
   readonly canDelete?: boolean
   readonly canWrite: boolean
   readonly groupId?: string
+  readonly groupIds?: readonly string[]
+  readonly groupOptions?: readonly { readonly label: string; readonly value: string }[]
 }
 
 type BackupForm = {
@@ -242,8 +249,31 @@ const labelIncludes = (label: string, keyword: string): boolean =>
 export const AccountsListPage = ({
   canDelete,
   canWrite,
-  groupId = "",
+  groupId: initialGroupId = "",
+  groupIds = [],
+  groupOptions,
 }: AccountsListPageProps): ReactNode => {
+  const availableGroupIds = useMemo(() => {
+    const merged = [
+      ...(initialGroupId.length > 0 ? [initialGroupId] : []),
+      ...groupIds.filter((id) => id.length > 0),
+    ]
+    return [...new Set(merged)]
+  }, [groupIds, initialGroupId])
+  const availableGroupKey = availableGroupIds.join(",")
+  const [selectedGroupId, setSelectedGroupId] = useState(
+    initialGroupId.length > 0 ? initialGroupId : (availableGroupIds[0] ?? ""),
+  )
+  useEffect(() => {
+    const list = availableGroupKey.length === 0 ? [] : availableGroupKey.split(",")
+    const preferred = initialGroupId.length > 0 ? initialGroupId : (list[0] ?? "")
+    setSelectedGroupId((current) => {
+      if (initialGroupId.length > 0 && initialGroupId !== current && list.includes(initialGroupId))
+        return initialGroupId
+      return current.length > 0 && list.includes(current) ? current : preferred
+    })
+  }, [availableGroupKey, initialGroupId])
+  const groupId = selectedGroupId
   const allowDelete = canDelete === true
   const { message, modal } = App.useApp()
   const [draft, setDraft] = useState<AccountQuery>(emptyAccountQuery)
@@ -259,6 +289,7 @@ export const AccountsListPage = ({
   const [reloadKey, setReloadKey] = useState(0)
   const [selectedIds, setSelectedIds] = useState<readonly number[]>([])
   const [editRecord, setEditRecord] = useState<MytAccount | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
   const [recycleOpen, setRecycleOpen] = useState(false)
   const [statisticsOpen, setStatisticsOpen] = useState(false)
   const [transferOpen, setTransferOpen] = useState(false)
@@ -847,7 +878,7 @@ export const AccountsListPage = ({
     })
   }
 
-  const recycleIds = (ids: readonly number[]): void => {
+  const recycleIds = (ids: readonly number[]): Promise<void> => {
     const time = nowText()
     const recordIds = accounts.flatMap((item) =>
       ids.includes(item.id) && item.recordId !== undefined ? [item.recordId] : [],
@@ -855,15 +886,48 @@ export const AccountsListPage = ({
     const apply = (): void => {
       setAccounts((current) => recycleAccounts(current, ids, time))
       setSelectedIds((current) => current.filter((id) => !ids.includes(id)))
+      message.success("删除成功")
     }
     if (groupId.length === 0 || recordIds.length === 0) {
       apply()
-      return
+      return Promise.resolve()
     }
-    void createAccountsApi()
+    return createAccountsApi()
       .recycle(groupId, recordIds)
       .then(apply)
-      .catch(async (error: unknown) => message.error(await accountRequestError(error)))
+      .catch(async (error: unknown) => {
+        message.error(await accountRequestError(error))
+      })
+  }
+
+  const permanentDeleteIds = (ids: readonly number[]): void => {
+    if (ids.length === 0) return
+    void modal.confirm({
+      cancelText: "取消",
+      content: `确认彻底删除选中的 ${ids.length} 个账号吗？彻底删除后无法恢复。`,
+      okText: "确认删除",
+      onOk: () => {
+        const recordIds = accounts.flatMap((item) =>
+          ids.includes(item.id) && item.recordId !== undefined ? [item.recordId] : [],
+        )
+        const apply = (): void => {
+          setAccounts((current) => current.filter((item) => !ids.includes(item.id)))
+          setSelectedIds((current) => current.filter((id) => !ids.includes(id)))
+          message.success(`已彻底删除 ${ids.length} 个账号`)
+        }
+        if (groupId.length === 0 || recordIds.length === 0) {
+          apply()
+          return Promise.resolve()
+        }
+        return createAccountsApi()
+          .delete(groupId, recordIds)
+          .then(apply)
+          .catch(async (error: unknown) => {
+            message.error(await accountRequestError(error))
+          })
+      },
+      title: "提示",
+    })
   }
 
   const restoreIds = (ids: readonly number[]): void => {
@@ -898,10 +962,7 @@ export const AccountsListPage = ({
       cancelText: "取消",
       content: `确认删除选中的 ${selected.length} 个账号吗？删除后将进入回收站。`,
       okText: "确定",
-      onOk: () => {
-        recycleIds(selectedIds)
-        message.success("删除成功")
-      },
+      onOk: () => recycleIds(selectedIds),
       title: "提示",
     })
   }
@@ -911,10 +972,7 @@ export const AccountsListPage = ({
       cancelText: "取消",
       content: "确定删除吗？",
       okText: "确定",
-      onOk: () => {
-        recycleIds([account.id])
-        message.success("删除成功")
-      },
+      onOk: () => recycleIds([account.id]),
       title: "提示",
     })
   }
@@ -1184,8 +1242,32 @@ export const AccountsListPage = ({
       <div className="resource-crud-toolbar">
         <Space wrap>
           <SelectionScopeSwitch onChange={setSelectionScope} scope={selectionScope} />
+          {availableGroupIds.length > 1 ? (
+            <Select
+              aria-label="账号权限组"
+              onChange={setSelectedGroupId}
+              options={
+                groupOptions !== undefined && groupOptions.length > 0
+                  ? [...groupOptions]
+                  : availableGroupIds.map((id) => ({ label: id, value: id }))
+              }
+              style={{ width: 180 }}
+              value={groupId}
+              virtual={false}
+            />
+          ) : null}
           {canWrite ? (
             <>
+              <Button
+                icon={<PlusOutlined aria-hidden />}
+                onClick={() => setEditRecord(emptyAccount(0, nowText()))}
+                type="primary"
+              >
+                新增
+              </Button>
+              <Button icon={<UploadOutlined aria-hidden />} onClick={() => setImportOpen(true)}>
+                导入
+              </Button>
               <Button disabled={selected.length !== 1} onClick={openEditSelected}>
                 修改
               </Button>
@@ -1518,6 +1600,21 @@ export const AccountsListPage = ({
             width: 260,
           },
           {
+            key: "phone",
+            render: (_value: unknown, account: MytAccount) => {
+              const phone = accountPhone(account)
+              return phone.length === 0 ? (
+                "-"
+              ) : (
+                <Tag onClick={() => copyValue(phone)} style={{ cursor: "pointer" }}>
+                  {phone}
+                </Tag>
+              )
+            },
+            title: "电话",
+            width: 140,
+          },
+          {
             align: "center",
             dataIndex: "follower",
             key: "follower",
@@ -1572,10 +1669,16 @@ export const AccountsListPage = ({
                 >
                   <div>
                     {device === null ? (
-                      deviceNameWithBackup(accountDeviceName(device, proxy), account.backupName ?? "")
+                      deviceNameWithBackup(
+                        accountDeviceName(device, proxy),
+                        account.backupName ?? "",
+                      )
                     ) : (
                       <Link to="/operations/devices">
-                        {deviceNameWithBackup(accountDeviceName(device, proxy), account.backupName ?? "")}
+                        {deviceNameWithBackup(
+                          accountDeviceName(device, proxy),
+                          account.backupName ?? "",
+                        )}
                       </Link>
                     )}
                     {account.backType === "2" ? (
@@ -1694,6 +1797,34 @@ export const AccountsListPage = ({
           accounts={accounts}
           onCancel={() => setEditRecord(null)}
           onSubmit={(account) => {
+            const isNew = account.id === 0
+            if (isNew) {
+              const stamp = nowText()
+              if (groupId.length === 0) {
+                setAccounts((current) => [
+                  { ...account, createTime: stamp, id: nextId, updateTime: stamp },
+                  ...current,
+                ])
+                message.success("新增成功")
+                setEditRecord(null)
+                return
+              }
+              void rememberAccountGroup(account.tag)
+                .then(() => rememberAccountRemark(account.remark))
+                .then(() =>
+                  createAccountsApi().create(
+                    groupId,
+                    accountWrite(account, { proxyId: proxyRecordId(account.proxyId) }),
+                  ),
+                )
+                .then(() => {
+                  message.success("新增成功")
+                  setEditRecord(null)
+                  reloadAccounts()
+                })
+                .catch(async (error: unknown) => message.error(await accountRequestError(error)))
+              return
+            }
             const apply = (): void => {
               setAccounts((current) =>
                 current.map((item) =>
@@ -1710,7 +1841,13 @@ export const AccountsListPage = ({
             }
             void rememberAccountGroup(account.tag)
               .then(() => rememberAccountRemark(account.remark))
-              .then(() => createAccountsApi().update(groupId, recordId, accountWrite(account)))
+              .then(() =>
+                createAccountsApi().update(
+                  groupId,
+                  recordId,
+                  accountWrite(account, { proxyId: proxyRecordId(account.proxyId) }),
+                ),
+              )
               .then(apply)
               .catch(async (error: unknown) => message.error(await accountRequestError(error)))
           }}
@@ -1718,11 +1855,56 @@ export const AccountsListPage = ({
           record={editRecord}
         />
       )}
+      {importOpen ? (
+        <AccountImportDialog
+          nextId={nextId}
+          now={nowText()}
+          onCancel={() => setImportOpen(false)}
+          onImported={async (imported) => {
+            if (imported.length > 500) {
+              message.error("单次最多导入 500 条账号")
+              return
+            }
+            if (groupId.length === 0) {
+              setAccounts((current) => [...imported, ...current])
+              message.success(`导入成功！共导入 ${imported.length} 条账号`)
+              setImportOpen(false)
+              return
+            }
+            const firstTag = imported[0]?.tag ?? ""
+            const firstRemark = imported[0]?.remark ?? ""
+            await rememberAccountGroup(firstTag)
+            await rememberAccountRemark(firstRemark)
+            const api = createAccountsApi()
+            let saved = 0
+            const failures: string[] = []
+            for (const [index, item] of imported.entries()) {
+              try {
+                await api.create(groupId, accountWrite(item))
+                saved += 1
+              } catch (error: unknown) {
+                failures.push(`第 ${index + 1} 行：${await accountRequestError(error)}`)
+              }
+            }
+            if (saved > 0) reloadAccounts()
+            if (failures.length > 0) {
+              message.error(
+                `已导入 ${saved} 条，失败 ${failures.length} 条。${failures.slice(0, 3).join("；")}`,
+              )
+              return
+            }
+            message.success(`导入成功！共导入 ${saved} 条账号`)
+            setImportOpen(false)
+          }}
+        />
+      ) : null}
       {recycleOpen ? (
         <RecycleDialog
           accounts={accounts}
+          canDelete={allowDelete}
           canWrite={canWrite}
           onCancel={() => setRecycleOpen(false)}
+          onPermanentDelete={permanentDeleteIds}
           onRestore={(ids) => restoreIds(ids)}
         />
       ) : null}

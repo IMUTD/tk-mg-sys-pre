@@ -103,7 +103,10 @@ export const applyCredential = (account: MytAccount, credential: AccountCredenti
 
 const secretKeys = ["emailPassword", "msToken", "pop3Password"] as const
 
-export const accountWrite = (account: MytAccount) => {
+export const accountWrite = (
+  account: MytAccount,
+  bindings?: { readonly proxyId?: string | null },
+) => {
   const resource = { ...account.extra.task_param_copy.parsed_reg_resource }
   const resourceSecrets: Record<string, string> = {}
   for (const key of secretKeys) {
@@ -114,8 +117,16 @@ export const accountWrite = (account: MytAccount) => {
   const group = account.tag.trim()
   const bucket = account.tagBucket.map((item) => item.trim()).filter((item) => item.length > 0)
   const tags = group.length > 0 ? [group, ...bucket] : bucket.length > 0 ? ["", ...bucket] : []
+  const displayName =
+    account.extra.nickname.trim().length > 0
+      ? account.extra.nickname.trim()
+      : account.username.trim().length > 0
+        ? account.username.trim()
+        : account.uid.trim().length > 0
+          ? account.uid.trim()
+          : "未命名账号"
   return {
-    app: (account.app || "tiktok") as "tiktok",
+    app: (account.app || "tiktok") as "tiktok" | "youtube" | "facebook" | "instagram" | "twitter",
     extra: {
       avatar: account.extra.avatar,
       nickname: account.extra.nickname,
@@ -124,11 +135,12 @@ export const accountWrite = (account: MytAccount) => {
     },
     follower: account.follower,
     following: account.following,
-    identifier: account.username,
-    name: account.extra.nickname.length > 0 ? account.extra.nickname : account.username,
+    identifier: account.username.trim(),
+    name: displayName,
     note: account.remark,
-    platformUid: account.uid,
-    region: account.region,
+    platformUid: account.uid.trim(),
+    ...(bindings !== undefined && "proxyId" in bindings ? { proxyId: bindings.proxyId } : {}),
+    region: account.region.trim(),
     ...(Object.keys(resourceSecrets).length > 0 ? { resourceSecrets } : {}),
     ...(account.password.length > 0 ? { secret: account.password } : {}),
     backupType:

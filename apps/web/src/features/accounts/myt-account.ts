@@ -48,13 +48,41 @@ export const PARSED_RESOURCE_FIELD_OPTIONS = [
   { label: "2FA", value: "twoFA" },
   { label: "邮箱", value: "email" },
   { label: "邮箱密码", value: "emailPassword" },
-  { label: "客户端ID", value: "msClientId" },
+  { label: "服务器ID / 客户端ID", value: "msClientId" },
   { label: "令牌TOKEN", value: "msToken" },
   { label: "辅助邮箱", value: "assistEmail" },
   { label: "POP3用户名", value: "pop3Username" },
   { label: "POP3密码", value: "pop3Password" },
   { label: "POP3服务器", value: "pop3Server" },
 ] as const
+
+export const ACCOUNT_IMPORT_DELIMITER_OPTIONS = [
+  { label: "自动识别（---- / | / Tab / , / : / 空格）", value: "auto" },
+  { label: "----（四横杠）", value: "----" },
+  { label: "|（竖线）", value: "|" },
+  { label: ":（冒号）", value: ":" },
+  { label: ",（逗号）", value: "," },
+  { label: "Tab 制表符", value: "\t" },
+  { label: "空格", value: " " },
+  { label: "自定义分隔符", value: "custom" },
+] as const
+
+export type AccountImportDelimiterPreset =
+  (typeof ACCOUNT_IMPORT_DELIMITER_OPTIONS)[number]["value"]
+
+export type ImportAccountInput = {
+  readonly app: string
+  readonly content: string
+  readonly delimiter?: string | undefined
+  readonly region: string
+  readonly remark: string
+  readonly tag: string
+}
+
+export type ParsedAccountImport = {
+  readonly invalidLines: readonly { readonly lineNumber: number; readonly raw: string }[]
+  readonly items: readonly MytAccount[]
+}
 
 export const SEQ_LIST = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
 
@@ -231,6 +259,38 @@ export const emptyExtra = (): AccountExtra => ({
   signature: "",
   task_id: "",
   task_param_copy: { parsed_reg_resource: {} },
+})
+
+export const emptyAccount = (id: number, now: string): MytAccount => ({
+  app: "tiktok",
+  backKey: "",
+  backupName: "",
+  backType: "",
+  createTime: now,
+  deleted: false,
+  deleteTime: null,
+  deviceId: null,
+  deviceSeq: null,
+  enable: true,
+  extra: emptyExtra(),
+  favorite: false,
+  follower: 0,
+  following: 0,
+  id,
+  online: false,
+  password: "",
+  proxyId: null,
+  region: "",
+  remark: "",
+  status: "0",
+  tag: "",
+  tagBucket: [],
+  totp: "",
+  transferKey: "",
+  transferred: false,
+  uid: "",
+  updateTime: now,
+  username: "",
 })
 
 const pad2 = (value: number): string => value.toString().padStart(2, "0")
@@ -496,10 +556,91 @@ export const transferStatistics = (accounts: readonly MytAccount[]): TransferSta
 
 const csvCell = (value: string | number): string => `"${String(value).replaceAll('"', '""')}"`
 
+export const accountPhone = (account: MytAccount): string =>
+  account.extra.task_param_copy.parsed_reg_resource["phone"]?.trim() ?? ""
+
+const detectAccountDelimiter = (line: string): string | null => {
+  if (line.includes("----")) return "----"
+  if (line.includes("|")) return "|"
+  if (line.includes("\t")) return "\t"
+  if (line.includes(",")) return ","
+  if (line.includes(":")) return ":"
+  if (/\s+/.test(line)) return " "
+  return null
+}
+
+const splitAccountFields = (line: string, delimiter: string | null): string[] => {
+  if (delimiter === null || delimiter.length === 0) return [line]
+  if (delimiter === " ") return line.split(/\s+/)
+  return line.split(delimiter)
+}
+
+export const parseImportAccounts = (
+  input: ImportAccountInput,
+  nextId: number,
+  now: string,
+): ParsedAccountImport => {
+  const rawLines = input.content.replace(/^\uFEFF/, "").split(/\r?\n/)
+  const items: MytAccount[] = []
+  const invalidLines: { readonly lineNumber: number; readonly raw: string }[] = []
+  const region = input.region.trim().toUpperCase()
+  const remark = input.remark.trim()
+  const tag = input.tag.trim()
+  const app = input.app || "tiktok"
+
+  for (const [rawIndex, rawLine] of rawLines.entries()) {
+    const line = rawLine.trim()
+    if (line.length === 0) continue
+    const lineNumber = rawIndex + 1
+    const activeDelimiter =
+      input.delimiter === undefined || input.delimiter.length === 0 || input.delimiter === "auto"
+        ? detectAccountDelimiter(line)
+        : input.delimiter
+    const parts = splitAccountFields(line, activeDelimiter).map((part) => part.trim())
+    const [
+      username = "",
+      password = "",
+      email = "",
+      emailPassword = "",
+      msClientId = "",
+      msToken = "",
+      phone = "",
+    ] = parts
+    if (username.length === 0) {
+      invalidLines.push({ lineNumber, raw: line })
+      continue
+    }
+    const parsedResource: Record<string, string> = {}
+    if (email.length > 0) parsedResource["email"] = email
+    if (emailPassword.length > 0) parsedResource["emailPassword"] = emailPassword
+    if (msClientId.length > 0) parsedResource["msClientId"] = msClientId
+    if (msToken.length > 0) parsedResource["msToken"] = msToken
+    if (phone.length > 0) parsedResource["phone"] = phone
+
+    const base = emptyAccount(nextId + items.length, now)
+    items.push({
+      ...base,
+      app,
+      extra: {
+        ...base.extra,
+        region,
+        task_param_copy: { parsed_reg_resource: parsedResource },
+      },
+      password,
+      region,
+      remark,
+      tag,
+      username,
+    })
+  }
+  return { invalidLines, items }
+}
+
 export const accountsToCsv = (accounts: readonly MytAccount[]): string => {
   const header = [
     "uid",
     "username",
+    "phone",
     "app",
     "tag",
     "status",
@@ -518,6 +659,7 @@ export const accountsToCsv = (accounts: readonly MytAccount[]): string => {
     [
       account.uid,
       account.username,
+      accountPhone(account),
       appLabel(account.app),
       account.tag,
       statusLabel(account.status),
