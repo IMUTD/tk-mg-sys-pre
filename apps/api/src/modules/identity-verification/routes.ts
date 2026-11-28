@@ -67,14 +67,14 @@ export const registerIdentityRoutes = (
       const body = z
         .object({
           clientType: z.enum(["WEB", "H5"]).optional(),
-          metaInfo: z.string().min(2).max(4096),
+          metaInfo: z.string().min(2).max(4096).optional(),
         })
         .parse(JSON.parse(new TextDecoder().decode(bytes)))
       const origin = context.req.header("origin") ?? ""
       return context.json(
         await service.startFace({
           userId,
-          metaInfo: body.metaInfo,
+          ...(body.metaInfo !== undefined ? { metaInfo: body.metaInfo } : {}),
           origin,
           ...(body.clientType !== undefined ? { clientType: body.clientType } : {}),
         }),

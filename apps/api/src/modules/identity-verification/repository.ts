@@ -135,6 +135,7 @@ export const summary = (
     canAccessBusiness: actor.enabled && (!required || binding.status === "verified"),
     isPlatformAdmin: platform(actor),
     providerAvailable: identityProviderAvailable(config),
+    faceProvider: config.faceProvider,
     consentVersion: ConsentVersion,
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { generateKeyPairSync } from "node:crypto"
 import { parseIdentityConfig } from "./config"
 import { type Actor, type Binding, eligible, summary } from "./repository"
 
@@ -9,6 +10,11 @@ const config = parseIdentityConfig({
   ALIYUN_FACE_SCENE_ID: "1000000001",
   IDENTITY_HMAC_KEY: "0123456789abcdef0123456789abcdef",
 })
+const alipayKeys = generateKeyPairSync("rsa", { modulusLength: 2048 })
+const alipayPem = {
+  privateKey: alipayKeys.privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
+  publicKey: alipayKeys.publicKey.export({ format: "pem", type: "spki" }).toString(),
+}
 const binding: Binding = {
   status: "unverified",
   version: 0,
@@ -82,5 +88,28 @@ describe("identity eligibility", () => {
     expect(result.status).toBe("not_required")
     expect(result.required).toBe(false)
     expect(result.canVerify).toBe(false)
+  })
+})
+
+describe("identity summary face provider", () => {
+  test("reports aliyun by default and alipay when configured", () => {
+    // Given
+    const alipayEnvironment = {
+      ADMIN_IDENTITY_MODE: "enforced",
+      ALIBABA_CLOUD_ACCESS_KEY_ID: "test",
+      ALIBABA_CLOUD_ACCESS_KEY_SECRET: "test",
+      IDENTITY_HMAC_KEY: "0123456789abcdef0123456789abcdef",
+      IDENTITY_FACE_PROVIDER: "alipay",
+      ALIPAY_APP_ID: "2021000000000001",
+      ALIPAY_PRIVATE_KEY: alipayPem.privateKey,
+      ALIPAY_PUBLIC_KEY: alipayPem.publicKey,
+    }
+    // When
+    const aliyun = summary(actor(), binding, config)
+    const alipay = summary(actor(), binding, parseIdentityConfig(alipayEnvironment))
+    // Then
+    expect(aliyun.faceProvider).toBe("aliyun")
+    expect(alipay.faceProvider).toBe("alipay")
+    expect(alipay.providerAvailable).toBe(true)
   })
 })

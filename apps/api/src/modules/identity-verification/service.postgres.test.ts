@@ -2,8 +2,14 @@ import { afterEach, expect, it, spyOn } from "bun:test"
 import { createHmac } from "node:crypto"
 import { hasConfiguredTestDatabase, type MigratedTestDatabase } from "../../db/test-database"
 import { createSecretCipher } from "../../lib/crypto"
-import { firstUserId, platformId, secondUserId, setupIdentity } from "./test-fixtures"
-import { IdentityError, type IdentityProvider } from "./types"
+import {
+  alipayFaceEnvironment,
+  firstUserId,
+  platformId,
+  secondUserId,
+  setupIdentity,
+} from "./test-fixtures"
+import { type FaceInitInput, IdentityError, type IdentityProvider } from "./types"
 import * as imageUpload from "./upload"
 
 const integration = hasConfiguredTestDatabase ? it : it.skip
@@ -342,4 +348,123 @@ integration("rejects unbind with a stale pending_face version after face passes"
       operatorPassword: "operator-password",
     }),
   ).rejects.toMatchObject({ code: "stale_version", status: 409 })
+})
+
+const documentThenFace = (seen: FaceInitInput[]): IdentityProvider => ({
+  verify: async () => ({
+    status: "verified",
+    name: "张三",
+    number: "11010519491231002X",
+    code: "200",
+    bizCode: "1",
+    requestId: "doc",
+  }),
+  startFace: async (input) => {
+    seen.push(input)
+    return { certifyId: "certify-1", certifyUrl: "https://pay.example/certify" }
+  },
+})
+const pendingFace = async (environment: Readonly<Record<string, string>>) => {
+  const seen: FaceInitInput[] = []
+  const fixture = await setupIdentity(documentThenFace(seen), undefined, environment)
+  database = fixture.database
+  await fixture.submit()
+  return { ...fixture, seen }
+}
+integration("alipay face start works without metaInfo", async () => {
+  // Given
+  const { service, seen } = await pendingFace(alipayFaceEnvironment)
+  // When
+  const session = await service.startFace({
+    userId: firstUserId,
+    clientType: "WEB",
+    origin: "http://127.0.0.1:5173",
+  })
+  // Then
+  expect(session.certifyId).toBe("certify-1")
+  expect(seen).toHaveLength(1)
+  expect(seen[0]?.metaInfo).toBeUndefined()
+  expect(await service.getMe(firstUserId)).toMatchObject({
+    faceProvider: "alipay",
+    faceInProgress: true,
+  })
+})
+integration("aliyun face start without metaInfo is rejected with 400 invalid_request", async () => {
+  // Given
+  const { service, seen } = await pendingFace({})
+  // When
+  const started = service.startFace({
+    userId: firstUserId,
+    clientType: "WEB",
+    origin: "http://127.0.0.1:5173",
+  })
+  // Then
+  await expect(started).rejects.toMatchObject({ code: "invalid_request", status: 400 })
+  expect(seen).toHaveLength(0)
+  expect(await service.getMe(firstUserId)).toMatchObject({
+    faceProvider: "aliyun",
+    faceInProgress: false,
+  })
+})
+for (const [name, environment] of [
+  ["aliyun", {}],
+  ["alipay", alipayFaceEnvironment],
+] as const) {
+  integration(`${name} face start rejects a metaInfo that is not a JSON object`, async () => {
+    // Given
+    const { service, seen } = await pendingFace(environment)
+    // When / Then
+    for (const metaInfo of ["not-json", "[1,2]", "12"]) {
+      await expect(
+        service.startFace({
+          userId: firstUserId,
+          clientType: "WEB",
+          metaInfo,
+          origin: "http://127.0.0.1:5173",
+        }),
+      ).rejects.toMatchObject({ code: "invalid_request", status: 400 })
+    }
+    expect(seen).toHaveLength(0)
+  })
+}
+
+integration("a repeated provider error is recorded once, not on every poll", async () => {
+  // Given
+  const outcomes: Array<"unavailable" | "down"> = [
+    "unavailable",
+    "unavailable",
+    "unavailable",
+    "down",
+    "down",
+  ]
+  const seen: FaceInitInput[] = []
+  const provider: IdentityProvider = {
+    ...documentThenFace(seen),
+    describeFace: async () => ({
+      errorCode:
+        outcomes.shift() === "down" ? "face_service_down" : "identity_provider_unavailable",
+      requestId: null,
+      status: "error",
+    }),
+  }
+  const fixture = await setupIdentity(provider, undefined, alipayFaceEnvironment)
+  database = fixture.database
+  await fixture.submit()
+  await fixture.service.startFace({
+    userId: firstUserId,
+    clientType: "WEB",
+    origin: "http://127.0.0.1:5173",
+  })
+  // When
+  for (let poll = 0; poll < 5; poll += 1) await fixture.service.completeFace(firstUserId)
+  // Then
+  const audits = await fixture.sql<{ readonly outcome: string }[]>`
+    select outcome from audit_event where actor_id=${firstUserId} and action='identity.face'
+    order by created_at`
+  expect(audits).toHaveLength(2)
+  expect(await fixture.service.getMe(firstUserId)).toMatchObject({
+    faceInProgress: true,
+    lastErrorCode: "face_service_down",
+    status: "pending_face",
+  })
 })

@@ -26,7 +26,7 @@ import { createDeviceService } from "./modules/devices/service"
 import { createDispatchRepository } from "./modules/dispatch/repository"
 import { registerDispatchRoutes } from "./modules/dispatch/routes"
 import { type IdentityConfig, parseIdentityConfig } from "./modules/identity-verification/config"
-import { createAliyunIdentityProvider } from "./modules/identity-verification/provider"
+import { createIdentityProvider } from "./modules/identity-verification/provider"
 import { createIdentityService } from "./modules/identity-verification/service"
 import type { IdentityProvider } from "./modules/identity-verification/types"
 import { alipayConfigFromEnvironment, createAlipayGateway } from "./modules/mall/alipay"
@@ -143,7 +143,7 @@ export const createProductionApp = (config: ProductionAppConfig): ProductionApp 
     sql: client,
     cipher,
     config: identityConfig,
-    provider: config.identityProvider ?? createAliyunIdentityProvider(identityConfig),
+    provider: config.identityProvider ?? createIdentityProvider(identityConfig),
   })
   const app = createApp({
     identityService,

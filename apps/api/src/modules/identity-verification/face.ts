@@ -37,13 +37,15 @@ type FaceRow = {
   readonly encryptedNumber: string
   readonly faceCertifyId: string | null
   readonly faceStartedAt: Date | null
+  readonly lastErrorCode: string | null
   readonly status: string
 }
 
 const lockedFace = async (tx: IdentitySql, userId: string): Promise<FaceRow | null> => {
   const rows = await tx<FaceRow[]>`
     select status, encrypted_name as "encryptedName", encrypted_number as "encryptedNumber",
-      face_certify_id as "faceCertifyId", face_started_at as "faceStartedAt"
+      face_certify_id as "faceCertifyId", face_started_at as "faceStartedAt",
+      last_error_code as "lastErrorCode"
     from admin_identity_verification where user_id=${userId} for update
   `
   return rows[0] ?? null
@@ -66,13 +68,18 @@ export const startFaceVerification = async (
   input: {
     readonly clientType?: FaceClientType | undefined
     readonly userId: UserId
-    readonly metaInfo: string
+    readonly metaInfo?: string | undefined
     readonly origin: string
   },
 ): Promise<FaceSession> => {
-  const { sql, cipher, provider } = dependencies
+  const { sql, cipher, config, provider } = dependencies
   const now = (dependencies.clock ?? (() => new Date()))()
-  if (!metaInfoSchema.safeParse(input.metaInfo).success)
+  // 阿里云必须带前端采集的 metaInfo；支付宝不需要，传了也照样校验格式。
+  if (
+    input.metaInfo === undefined
+      ? config.faceProvider === "aliyun"
+      : !metaInfoSchema.safeParse(input.metaInfo).success
+  )
     throw new IdentityError("invalid_request", 400)
   const startFace = provider.startFace
   if (!startFace) throw new IdentityError("identity_provider_unavailable", 503)
@@ -157,6 +164,8 @@ export const completeFaceVerification = async (
   await sql.begin(async (tx) => {
     const row = await lockedFace(tx, userId)
     if (row?.status !== "pending_face" || row.faceCertifyId !== current.faceCertifyId) return
+    // 电脑端每 3 秒轮询一次：同一个错误已经记过就不再重复写库和审计。
+    if (outcome.status === "error" && row.lastErrorCode === outcome.errorCode) return
     if (outcome.status === "passed") {
       await tx`update admin_identity_verification set status='verified', version=version+1, verified_at=${now}, last_error_code=null, updated_at=${now} where user_id=${userId}`
     } else if (outcome.status === "rejected") {

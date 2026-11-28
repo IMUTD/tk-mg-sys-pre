@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto"
 import sharp from "sharp"
 import { createMigratedTestDatabase } from "../../db/test-database"
 import { UserIdSchema } from "../../lib/authorization"
@@ -8,7 +9,19 @@ import { ConsentVersion, type IdentityProvider } from "./types"
 export const firstUserId = UserIdSchema.parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 export const secondUserId = UserIdSchema.parse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 export const platformId = UserIdSchema.parse("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
-export const setupIdentity = async (provider?: IdentityProvider, clock?: () => Date) => {
+const alipayKeys = generateKeyPairSync("rsa", { modulusLength: 2048 })
+/** 选支付宝做人脸时需要的环境变量；密钥是测试时临时生成的。 */
+export const alipayFaceEnvironment: Readonly<Record<string, string>> = {
+  IDENTITY_FACE_PROVIDER: "alipay",
+  ALIPAY_APP_ID: "2021000000000001",
+  ALIPAY_PRIVATE_KEY: alipayKeys.privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
+  ALIPAY_PUBLIC_KEY: alipayKeys.publicKey.export({ format: "pem", type: "spki" }).toString(),
+}
+export const setupIdentity = async (
+  provider?: IdentityProvider,
+  clock?: () => Date,
+  environment: Readonly<Record<string, string>> = {},
+) => {
   const database = await createMigratedTestDatabase()
   const sql = database.client
   const hash = await Bun.password.hash("operator-password")
@@ -20,6 +33,7 @@ export const setupIdentity = async (provider?: IdentityProvider, clock?: () => D
     ALIBABA_CLOUD_ACCESS_KEY_SECRET: "test",
     ALIYUN_FACE_SCENE_ID: "1000000001",
     IDENTITY_HMAC_KEY: "0123456789abcdef0123456789abcdef",
+    ...environment,
   })
   let calls = 0
   const service = createIdentityService({

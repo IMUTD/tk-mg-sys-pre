@@ -1,7 +1,7 @@
 import type { Sql } from "postgres"
 import type { UserId } from "../../lib/authorization"
 import type { SecretCipher } from "../../lib/crypto"
-import type { IdentityConfig } from "./config"
+import type { FaceProviderName, IdentityConfig } from "./config"
 
 export const ConsentVersion = "2026-11-05-v1"
 export const statuses = [
@@ -31,6 +31,7 @@ export type IdentitySummary = IdentityAccess & {
   readonly verifiedAt: Date | null
   readonly faceInProgress: boolean
   readonly providerAvailable: boolean
+  readonly faceProvider: FaceProviderName
   readonly consentVersion: string
 }
 export type Attempt = {
@@ -60,7 +61,7 @@ export type ProviderResult = ProviderMetadata &
 export type FaceClientType = "WEB" | "H5"
 export type FaceInitInput = {
   readonly clientType: FaceClientType
-  readonly metaInfo: string
+  readonly metaInfo?: string | undefined
   readonly name: string
   readonly number: string
   readonly outerOrderNo: string
@@ -131,7 +132,7 @@ export interface IdentityService {
   startFace(input: {
     readonly clientType?: FaceClientType | undefined
     readonly userId: UserId
-    readonly metaInfo: string
+    readonly metaInfo?: string | undefined
     readonly origin: string
   }): Promise<FaceSession>
   completeFace(userId: UserId): Promise<IdentitySummary>

@@ -1,9 +1,23 @@
 import { useQuery } from "@tanstack/react-query"
-import { Alert, Button, Card, Checkbox, Descriptions, Space, Spin, Tag, Typography } from "antd"
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Descriptions,
+  Modal,
+  Space,
+  Spin,
+  Tag,
+  Typography,
+} from "antd"
 import { useEffect, useRef, useState } from "react"
 import { type IdentityApi, IdentityRequestError, identityApi } from "./api"
+import { QrCode } from "./qr-code"
 import { identityErrorText, statusLabels } from "./status"
 
+// 二维码和链接 35 分钟后失效（与后端 FACE_TTL_MS 一致），轮询到点就停。
+const FACE_POLL_LIMIT_MS = 35 * 60_000
 const FACE_SDK_URL = "https://o.alicdn.com/yd-cloudauth/cloudauth-cdn/jsvm_all.js"
 let pendingFaceSdkLoad: Promise<void> | null = null
 
@@ -65,12 +79,14 @@ export const IdentityVerificationPage = ({
   onVerified,
   api = identityApi,
   navigateToFace = (url) => window.location.assign(url),
+  facePollMs = 3_000,
 }: {
   readonly userId: string
   readonly onVerified: () => Promise<void>
   readonly api?: Pick<IdentityApi, "me" | "submit"> &
     Partial<Pick<IdentityApi, "startFace" | "completeFace">>
   readonly navigateToFace?: (url: string) => void
+  readonly facePollMs?: number
 }) => {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState("")
@@ -79,6 +95,7 @@ export const IdentityVerificationPage = ({
   const [startingFace, setStartingFace] = useState(false)
   const [confirmingFace, setConfirmingFace] = useState(false)
   const [faceNotice, setFaceNotice] = useState("")
+  const [qrUrl, setQrUrl] = useState("")
   const [error, setError] = useState("")
   const key = useRef<string | null>(null)
   const synchronizedVersion = useRef<number | null>(null)
@@ -127,6 +144,42 @@ export const IdentityVerificationPage = ({
   const confirmFaceRef = useRef(confirmFace)
   confirmFaceRef.current = confirmFace
   const status = state.data?.status
+  const pollFace = async (): Promise<boolean> => {
+    if (api.completeFace === undefined) return false
+    try {
+      const updated = await api.completeFace()
+      await state.refetch()
+      return updated.status === "pending_face" && updated.faceInProgress
+    } catch {
+      // 网络抖动时下一轮再查；用户也可以关掉弹窗后手动点“查询核验结果”。
+      return true
+    }
+  }
+  const pollFaceRef = useRef(pollFace)
+  pollFaceRef.current = pollFace
+  const polling = qrUrl !== "" && api.completeFace !== undefined
+  useEffect(() => {
+    if (!polling) return
+    const startedAt = Date.now()
+    let stopped = false
+    let busy = false
+    const timer = window.setInterval(() => {
+      if (stopped || busy) return
+      if (Date.now() - startedAt > FACE_POLL_LIMIT_MS) {
+        setQrUrl("")
+        return
+      }
+      busy = true
+      void pollFaceRef.current().then((keepWaiting) => {
+        busy = false
+        if (!stopped && !keepWaiting) setQrUrl("")
+      })
+    }, facePollMs)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [polling, facePollMs])
   useEffect(() => {
     if (faceReturnStarted.current || status !== "pending_face" || api.completeFace === undefined)
       return
@@ -187,10 +240,20 @@ export const IdentityVerificationPage = ({
     setError("")
     setFaceNotice("")
     try {
-      const session = await api.startFace(await loadFaceMeta(), detectFaceClientType())
+      const clientType = detectFaceClientType()
+      // 支付宝不需要阿里云的设备指纹，也就不加载它的脚本。
+      const session =
+        state.data?.faceProvider === "alipay"
+          ? await api.startFace(undefined, clientType)
+          : await api.startFace(await loadFaceMeta(), clientType)
       const target = new URL(session.certifyUrl)
       if (target.protocol !== "https:")
         throw new IdentityRequestError("identity_provider_unavailable")
+      if (state.data?.faceProvider === "alipay" && clientType === "WEB") {
+        setQrUrl(target.toString())
+        setStartingFace(false)
+        return
+      }
       navigateToFace(target.toString())
     } catch (failure) {
       setError(identityErrorText(failure))
@@ -238,7 +301,7 @@ export const IdentityVerificationPage = ({
               showIcon
               type="info"
               title="证件已通过，请继续完成人脸识别"
-              description="人脸核身由阿里云完成。本系统不保存人脸照片，只记录核验是否通过。"
+              description={`人脸核身由${data.faceProvider === "alipay" ? "支付宝" : "阿里云"}完成。本系统不保存人脸照片，只记录核验是否通过。`}
             />
             {!data.providerAvailable && (
               <Alert type="warning" title="认证服务尚未就绪，请联系平台管理员" />
@@ -272,6 +335,25 @@ export const IdentityVerificationPage = ({
                 </Button>
               )}
             </Space>
+            <Modal
+              destroyOnHidden
+              footer={<Button onClick={() => setQrUrl("")}>关闭</Button>}
+              onCancel={() => setQrUrl("")}
+              open={qrUrl !== ""}
+              title="用支付宝扫码完成人脸识别"
+            >
+              <Space
+                orientation="vertical"
+                size="middle"
+                style={{ alignItems: "center", width: "100%" }}
+              >
+                {qrUrl !== "" && <QrCode value={qrUrl} />}
+                <Typography.Paragraph type="secondary">
+                  请用手机支付宝扫描二维码，在手机上完成人脸识别。完成后本页会自动更新，二维码 35
+                  分钟内有效。
+                </Typography.Paragraph>
+              </Space>
+            </Modal>
           </>
         ) : (
           <>

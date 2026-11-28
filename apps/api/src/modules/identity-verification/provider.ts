@@ -6,6 +6,7 @@ import CloudAuth, {
 } from "@alicloud/cloudauth20190307"
 import { $OpenApiUtil } from "@alicloud/openapi-core"
 import { RetryOptions, RuntimeOptions } from "@darabonba/typescript"
+import { createAlipayFaceProvider } from "./alipay-face"
 import { type IdentityConfig, identityProviderAvailable } from "./config"
 import { parseFaceDescribe, parseFaceInit } from "./face-result"
 import { parseProviderResponse } from "./provider-result"
@@ -102,4 +103,25 @@ export const createAliyunIdentityProvider = (config: IdentityConfig): IdentityPr
       }
     },
   }
+}
+
+/**
+ * 证件 OCR 一直走阿里云；人脸这一步按 IDENTITY_FACE_PROVIDER 选择，
+ * 选支付宝时只覆盖 startFace / describeFace。
+ */
+export const createIdentityProvider = (
+  config: IdentityConfig,
+  fetchImpl?: typeof fetch,
+): IdentityProvider => {
+  const aliyun = createAliyunIdentityProvider(config)
+  const { alipay } = config
+  // 认证关闭或密钥没配齐时保持阿里云的实现：它没有客户端，人脸方法只会返回“服务不可用”，
+  // 既不会让启动失败，也不会在认证关闭后继续调用支付宝。
+  if (
+    config.faceProvider !== "alipay" ||
+    alipay === undefined ||
+    !identityProviderAvailable(config)
+  )
+    return aliyun
+  return { ...aliyun, ...createAlipayFaceProvider(alipay, fetchImpl) }
 }

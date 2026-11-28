@@ -1,45 +1,22 @@
-import { createPrivateKey, createPublicKey, createSign, createVerify } from "node:crypto"
+import { createVerify } from "node:crypto"
+import {
+  ALIPAY_REQUEST_TIMEOUT_MS,
+  type AlipayCredentials,
+  decodeBody,
+  privateKeyOf,
+  publicKeyOf,
+  shanghaiTimestamp,
+  signedQuery,
+  textOf,
+} from "../../lib/alipay-client"
 
-export type AlipayConfig = {
-  readonly appId: string
-  readonly gateway: string
+export type AlipayConfig = AlipayCredentials & {
   readonly notifyUrl: string
-  readonly privateKey: string
-  readonly publicKey: string
   readonly returnUrl: string
 }
 
 /** 超过这个时间支付宝不再收款。本地要多等一会儿再关单，迟到的回调才能落账。 */
 export const ALIPAY_PAY_TIMEOUT = "30m"
-const REQUEST_TIMEOUT_MS = 10_000
-
-const pemBody = (value: string): string =>
-  value
-    .replace(/-----[^-]+-----/g, "")
-    .replace(/\\n/g, "")
-    .replace(/\s+/g, "")
-
-/** 控制台给的裸 base64 可能是 PKCS8，也可能是支付宝密钥工具生成的 PKCS1，两种都要认。 */
-const privateKeyOf = (value: string) => {
-  if (value.includes("BEGIN")) return createPrivateKey(value.replace(/\\n/g, "\n"))
-  const key = Buffer.from(pemBody(value), "base64")
-  try {
-    return createPrivateKey({ format: "der", key, type: "pkcs8" })
-  } catch {
-    return createPrivateKey({ format: "der", key, type: "pkcs1" })
-  }
-}
-
-const publicKeyOf = (value: string) =>
-  createPublicKey(
-    value.includes("BEGIN")
-      ? value.replace(/\\n/g, "\n")
-      : {
-          format: "der",
-          key: Buffer.from(pemBody(value), "base64"),
-          type: "spki",
-        },
-  )
 
 /**
  * 应用 ID、两把密钥和回调地址都配好才启用，没配时页面只显示人工充值，下单接口返回 503。
@@ -76,43 +53,12 @@ export const alipayConfigFromEnvironment = (
   }
 }
 
-const shanghaiTimestamp = (): string => {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-    minute: "2-digit",
-    month: "2-digit",
-    second: "2-digit",
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-  }).formatToParts(new Date())
-  const pick = (type: Intl.DateTimeFormatPartTypes): string =>
-    parts.find((part) => part.type === type)?.value ?? ""
-  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")}:${pick("second")}`
-}
-
 const canonical = (params: Readonly<Record<string, string>>): string =>
   Object.keys(params)
     .filter((key) => key !== "sign" && key !== "sign_type" && params[key] !== "")
     .sort()
     .map((key) => `${key}=${params[key]}`)
     .join("&")
-
-const signedQuery = (params: Readonly<Record<string, string>>, privateKey: string): string => {
-  const filled = Object.fromEntries(Object.entries(params).filter(([, value]) => value !== ""))
-  const signer = createSign("RSA-SHA256")
-  // 请求签名要带上 sign_type，回调验签时才去掉。
-  signer.update(
-    Object.keys(filled)
-      .sort()
-      .map((key) => `${key}=${filled[key]}`)
-      .join("&"),
-    "utf8",
-  )
-  const sign = signer.sign(privateKeyOf(privateKey), "base64")
-  return new URLSearchParams({ ...filled, sign }).toString()
-}
 
 export type TradeQuery =
   | {
@@ -137,19 +83,6 @@ export type AlipayGateway = {
 
 export const isTradePaid = (status: string): boolean =>
   status === "TRADE_SUCCESS" || status === "TRADE_FINISHED"
-
-const decodeBody = (body: Buffer, contentType: string): string => {
-  const charset =
-    /charset=([^;]+)/i.exec(contentType)?.[1]?.trim().toLowerCase().replaceAll("_", "-") ?? "utf-8"
-  return charset === "gbk" || charset === "gb2312" || charset === "gb18030"
-    ? new TextDecoder("gb18030").decode(body)
-    : new TextDecoder("utf-8").decode(body)
-}
-
-const textOf = (node: Readonly<Record<string, unknown>>, key: string): string => {
-  const value = node[key]
-  return typeof value === "string" ? value : ""
-}
 
 export const createAlipayGateway = (
   config: AlipayConfig,
@@ -198,7 +131,7 @@ export const createAlipayGateway = (
         ),
         headers: { "content-type": "application/x-www-form-urlencoded" },
         method: "POST",
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(ALIPAY_REQUEST_TIMEOUT_MS),
       })
       const raw = Buffer.from(await response.arrayBuffer())
       // 验签要用原始字节：响应可能是 GBK，先解码再验会失败。

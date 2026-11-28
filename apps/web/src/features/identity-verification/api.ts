@@ -10,6 +10,8 @@ export const IdentitySummarySchema = IdentityAccessSchema.extend({
   verifiedAt: z.string().nullable(),
   faceInProgress: z.boolean().default(false),
   providerAvailable: z.boolean(),
+  // 旧版接口不带这个字段，缺省按阿里云处理。
+  faceProvider: z.enum(["aliyun", "alipay"]).optional(),
   consentVersion: z.string(),
 })
 export type IdentitySummary = z.infer<typeof IdentitySummarySchema>
@@ -79,11 +81,14 @@ export const identityApi = {
     })
     return z.object({ attempt: AttemptSchema }).parse(result).attempt
   },
-  startFace: async (metaInfo: string, clientType?: "WEB" | "H5") =>
+  startFace: async (metaInfo: string | undefined, clientType?: "WEB" | "H5") =>
     z.object({ certifyId: z.string(), certifyUrl: z.string().url() }).parse(
       await request("identity-verification/face", {
         method: "POST",
-        json: clientType === undefined ? { metaInfo } : { metaInfo, clientType },
+        json: {
+          ...(metaInfo !== undefined ? { metaInfo } : {}),
+          ...(clientType !== undefined ? { clientType } : {}),
+        },
       }),
     ),
   completeFace: async () =>

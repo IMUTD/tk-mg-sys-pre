@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { ConfigProvider } from "antd"
 import { describe, expect, it, vi } from "vitest"
 import type { IdentitySummary } from "./api"
 import { IdentityVerificationPage } from "./page"
@@ -230,5 +231,147 @@ describe("identity upload page", () => {
     expect(await screen.findByText("已认证", { exact: true })).toBeVisible()
     await waitFor(() => expect(onVerified).toHaveBeenCalledTimes(1))
     expect(screen.queryByLabelText("身份证人像面")).not.toBeInTheDocument()
+  })
+})
+
+describe("alipay face verification", () => {
+  const certifyUrl = "https://openapi.example/gateway.do?method=alipay.user.certify.open.certify"
+  const pending: IdentitySummary = {
+    ...initial,
+    status: "pending_face",
+    faceProvider: "alipay",
+    maskedName: "张*",
+  }
+  const renderAlipay = (
+    options: {
+      readonly me?: () => Promise<IdentitySummary>
+      readonly completeFace?: () => Promise<IdentitySummary>
+      readonly onVerified?: () => Promise<void>
+    } = {},
+  ) => {
+    const startFace = vi.fn(async (_meta?: string, _client?: "WEB" | "H5") => ({
+      certifyId: "CERT-1",
+      certifyUrl,
+    }))
+    const completeFace = vi.fn(options.completeFace ?? (async () => pending))
+    const navigateToFace = vi.fn()
+    // jsdom 不触发动画结束事件，关掉动画弹窗才会立刻出现和消失。
+    const view = render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <IdentityVerificationPage
+            userId="user"
+            api={{
+              me: options.me ?? (async () => pending),
+              submit: vi.fn(),
+              startFace,
+              completeFace,
+            }}
+            facePollMs={20}
+            navigateToFace={navigateToFace}
+            onVerified={options.onVerified ?? (async () => {})}
+          />
+        </QueryClientProvider>
+      </ConfigProvider>,
+    )
+    return { completeFace, navigateToFace, startFace, view }
+  }
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  it("shows a QR modal on desktop and never loads the Aliyun SDK", async () => {
+    const { navigateToFace, startFace } = renderAlipay({
+      completeFace: async () => ({ ...pending, faceInProgress: true }),
+    })
+    await userEvent.click(await screen.findByRole("button", { name: "开始人脸识别" }))
+    const dialog = await screen.findByRole("dialog")
+    const code = await within(dialog).findByAltText("支付宝扫码二维码")
+    await waitFor(() => expect(code).toBeVisible())
+    expect(startFace).toHaveBeenCalledWith(undefined, "WEB")
+    expect(navigateToFace).not.toHaveBeenCalled()
+    expect(document.querySelector('script[src*="alicdn"]')).toBeNull()
+    expect(screen.getByText(/人脸核身由支付宝完成/)).toBeVisible()
+  })
+
+  it("navigates to the https certify url on mobile without a modal", async () => {
+    const agent = vi
+      .spyOn(navigator, "userAgent", "get")
+      .mockReturnValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148")
+    try {
+      const { navigateToFace, startFace } = renderAlipay()
+      await userEvent.click(await screen.findByRole("button", { name: "开始人脸识别" }))
+      await waitFor(() => expect(navigateToFace).toHaveBeenCalledWith(certifyUrl))
+      expect(startFace).toHaveBeenCalledWith(undefined, "H5")
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    } finally {
+      agent.mockRestore()
+    }
+  })
+
+  it("polls the result and closes the modal once verified", async () => {
+    let current: IdentitySummary = { ...pending, faceInProgress: true }
+    let checks = 0
+    const onVerified = vi.fn(async () => {})
+    const { completeFace } = renderAlipay({
+      me: async () => current,
+      onVerified,
+      completeFace: async () => {
+        checks += 1
+        if (checks >= 3)
+          current = { ...current, status: "verified", faceInProgress: false, version: 2 }
+        return current
+      },
+    })
+    await userEvent.click(await screen.findByRole("button", { name: "开始人脸识别" }))
+    await screen.findByRole("dialog")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(completeFace.mock.calls.length).toBeGreaterThanOrEqual(3)
+    await waitFor(() => expect(onVerified).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText("已认证", { exact: true })).toBeVisible()
+  })
+
+  it("stops polling when the modal is closed", async () => {
+    const { completeFace } = renderAlipay({
+      completeFace: async () => ({ ...pending, faceInProgress: true }),
+    })
+    await userEvent.click(await screen.findByRole("button", { name: "开始人脸识别" }))
+    const dialog = await screen.findByRole("dialog")
+    await waitFor(() => expect(completeFace).toHaveBeenCalled())
+    await userEvent.click(within(dialog).getByRole("button", { name: /关\s*闭/ }))
+    await sleep(60)
+    const settled = completeFace.mock.calls.length
+    await sleep(160)
+    expect(completeFace.mock.calls.length).toBe(settled)
+  })
+
+  it("stops polling when the page unmounts", async () => {
+    const { completeFace, view } = renderAlipay({
+      completeFace: async () => ({ ...pending, faceInProgress: true }),
+    })
+    await userEvent.click(await screen.findByRole("button", { name: "开始人脸识别" }))
+    await screen.findByRole("dialog")
+    await waitFor(() => expect(completeFace).toHaveBeenCalled())
+    view.unmount()
+    cleanup()
+    await sleep(60)
+    const settled = completeFace.mock.calls.length
+    await sleep(160)
+    expect(completeFace.mock.calls.length).toBe(settled)
+  })
+
+  it("closes the modal and shows the rejection when the face check fails", async () => {
+    let current: IdentitySummary = { ...pending, faceInProgress: true }
+    renderAlipay({
+      me: async () => current,
+      completeFace: async () => {
+        current = { ...current, faceInProgress: false, lastErrorCode: "face_liveness_failed" }
+        return current
+      },
+    })
+    await userEvent.click(await screen.findByRole("button", { name: "开始人脸识别" }))
+    await screen.findByRole("dialog")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "开始人脸识别" })).toBeEnabled()
   })
 })

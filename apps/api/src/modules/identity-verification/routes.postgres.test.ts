@@ -4,7 +4,7 @@ import { hasConfiguredTestDatabase, type MigratedTestDatabase } from "../../db/t
 import { Role } from "../../lib/authorization"
 import { createAuthService, createInMemoryAuthRepository } from "../auth/service"
 import { registerIdentityRoutes } from "./routes"
-import { firstUserId, platformId, setupIdentity } from "./test-fixtures"
+import { alipayFaceEnvironment, firstUserId, platformId, setupIdentity } from "./test-fixtures"
 import { ConsentVersion, type IdentityProvider } from "./types"
 
 const integration = hasConfiguredTestDatabase ? it : it.skip
@@ -13,8 +13,11 @@ afterEach(async () => {
   await database?.close()
   database = null
 })
-const setup = async (provider?: IdentityProvider) => {
-  const fixture = await setupIdentity(provider)
+const setup = async (
+  provider?: IdentityProvider,
+  environment: Readonly<Record<string, string>> = {},
+) => {
+  const fixture = await setupIdentity(provider, undefined, environment)
   database = fixture.database
   const authService = createAuthService(
     createInMemoryAuthRepository([
@@ -166,3 +169,63 @@ integration(
     })
   },
 )
+
+const documentThenFaceProvider = (): IdentityProvider => ({
+  verify: async () => ({
+    status: "verified",
+    name: "张三",
+    number: "11010519491231002X",
+    code: "200",
+    bizCode: "1",
+    requestId: "doc-req",
+  }),
+  startFace: async () => ({ certifyId: "alipay-certify", certifyUrl: "https://pay.example/c" }),
+})
+const startOverHttp = async (
+  fixture: Awaited<ReturnType<typeof setup>>,
+  body: Record<string, unknown>,
+) => {
+  const { app, cookie, form } = fixture
+  const doc = await app.request("http://localhost/api/identity-verification/attempts", {
+    method: "POST",
+    headers: { cookie, origin: "http://localhost", "Idempotency-Key": "attempt-face-provider" },
+    body: form(),
+  })
+  expect(doc.status).toBe(200)
+  return app.request("http://localhost/api/identity-verification/face", {
+    method: "POST",
+    headers: { cookie, origin: "http://localhost", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+}
+integration(
+  "alipay face start over HTTP needs no metaInfo and /me reports the provider",
+  async () => {
+    // Given
+    const fixture = await setup(documentThenFaceProvider(), alipayFaceEnvironment)
+    // When
+    const started = await startOverHttp(fixture, { clientType: "WEB" })
+    // Then
+    expect(started.status).toBe(200)
+    expect(await started.json()).toEqual({
+      certifyId: "alipay-certify",
+      certifyUrl: "https://pay.example/c",
+    })
+    const me = await fixture.app.request("/api/identity-verification/me", {
+      headers: { cookie: fixture.cookie },
+    })
+    expect(await me.json()).toMatchObject({ faceProvider: "alipay", faceInProgress: true })
+  },
+)
+integration("aliyun face start over HTTP without metaInfo is a 400", async () => {
+  // Given
+  const fixture = await setup(documentThenFaceProvider())
+  // When
+  const started = await startOverHttp(fixture, { clientType: "WEB" })
+  // Then
+  expect(started.status).toBe(400)
+  const me = await fixture.app.request("/api/identity-verification/me", {
+    headers: { cookie: fixture.cookie },
+  })
+  expect(await me.json()).toMatchObject({ faceProvider: "aliyun", faceInProgress: false })
+})

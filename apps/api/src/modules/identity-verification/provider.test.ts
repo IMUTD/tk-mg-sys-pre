@@ -1,4 +1,5 @@
 import { expect, it, spyOn } from "bun:test"
+import { createSign, generateKeyPairSync } from "node:crypto"
 import { IncomingMessage } from "node:http"
 import { createRequire } from "node:module"
 import { Socket } from "node:net"
@@ -19,6 +20,7 @@ import { parseFaceDescribe, parseFaceInit } from "./face-result"
 import {
   createAliyunIdentityClient,
   createAliyunIdentityProvider,
+  createIdentityProvider,
   createIdentityRuntime,
 } from "./provider"
 import { parseProviderResponse } from "./provider-result"
@@ -191,4 +193,106 @@ it("sends WEB or H5 certifyUrlType on InitFaceVerify and sanitizes transport fai
   } finally {
     transport.mockRestore()
   }
+})
+
+const faceInput = {
+  clientType: "WEB",
+  metaInfo: JSON.stringify({ zimVer: "3.0.0" }),
+  name: "张三",
+  number: "11010519491231002X",
+  outerOrderNo: "order1234567890",
+  returnUrl: "https://admin.example/profile?face=1",
+} as const
+
+it("createIdentityProvider uses the aliyun face methods by default", async () => {
+  const captured: string[] = []
+  const transport = spyOn(sdkTransport, "doAction").mockImplementation(async (request) => {
+    captured.push(String(request.query?.["SceneId"]))
+    return reply(
+      JSON.stringify({
+        Code: "200",
+        RequestId: "init-req",
+        ResultObject: {
+          CertifyId: "91707dc296d469ad38e4c5efa6a0f24b",
+          CertifyUrl: "https://t.aliyun.com/web-face",
+        },
+      }),
+    )
+  })
+  try {
+    const provider = createIdentityProvider(config)
+    const session = await provider.startFace?.(faceInput)
+    expect(session?.certifyId).toBe("91707dc296d469ad38e4c5efa6a0f24b")
+    expect(captured).toEqual(["1000000006"])
+  } finally {
+    transport.mockRestore()
+  }
+})
+
+it("createIdentityProvider with alipay keeps aliyun verify and routes face calls to alipay", async () => {
+  const merchant = generateKeyPairSync("rsa", { modulusLength: 2048 })
+  const alipay = generateKeyPairSync("rsa", { modulusLength: 2048 })
+  const alipayConfig = parseIdentityConfig({
+    ADMIN_IDENTITY_MODE: "optional",
+    ALIBABA_CLOUD_ACCESS_KEY_ID: "test",
+    ALIBABA_CLOUD_ACCESS_KEY_SECRET: "test",
+    IDENTITY_HMAC_KEY: "0123456789abcdef0123456789abcdef",
+    IDENTITY_FACE_PROVIDER: "alipay",
+    ALIPAY_APP_ID: "2021000000000001",
+    ALIPAY_PRIVATE_KEY: merchant.privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
+    ALIPAY_PUBLIC_KEY: alipay.publicKey.export({ format: "pem", type: "spki" }).toString(),
+  })
+  const methods: string[] = []
+  const gateway = (async (_url: unknown, init?: RequestInit) => {
+    methods.push(new URLSearchParams(String(init?.body)).get("method") ?? "")
+    const body = JSON.stringify({ code: "10000", certify_id: "CERT-1" })
+    const signer = createSign("RSA-SHA256")
+    signer.update(body, "utf8")
+    const sign = signer.sign(alipay.privateKey.export({ format: "pem", type: "pkcs8" }), "base64")
+    return new Response(`{"alipay_user_certify_open_initialize_response":${body},"sign":"${sign}"}`)
+  }) as unknown as typeof fetch
+  const aliyunCalls: unknown[] = []
+  const transport = spyOn(sdkTransport, "doAction").mockImplementation(async (request) => {
+    aliyunCalls.push(request)
+    throw new Error("aliyun must not be called for face")
+  })
+  try {
+    const provider = createIdentityProvider(alipayConfig, gateway)
+    const session = await provider.startFace?.(faceInput)
+    expect(session?.certifyId).toBe("CERT-1")
+    expect(methods).toEqual(["alipay.user.certify.open.initialize"])
+    expect(aliyunCalls).toHaveLength(0)
+    expect(typeof provider.verify).toBe("function")
+  } finally {
+    transport.mockRestore()
+  }
+})
+
+it("createIdentityProvider does not throw or reach alipay while identity verification is off", async () => {
+  const merchant = generateKeyPairSync("rsa", { modulusLength: 2048 })
+  const alipay = generateKeyPairSync("rsa", { modulusLength: 2048 })
+  const withKeys = {
+    ALIPAY_APP_ID: "2021000000000001",
+    ALIPAY_PRIVATE_KEY: merchant.privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
+    ALIPAY_PUBLIC_KEY: alipay.publicKey.export({ format: "pem", type: "spki" }).toString(),
+  }
+  let gatewayCalls = 0
+  const gateway = (async () => {
+    gatewayCalls += 1
+    throw new Error("alipay must not be called while identity verification is off")
+  }) as unknown as typeof fetch
+  for (const environment of [
+    { ADMIN_IDENTITY_MODE: "off", IDENTITY_FACE_PROVIDER: "alipay" },
+    { ADMIN_IDENTITY_MODE: "off", IDENTITY_FACE_PROVIDER: "alipay", ...withKeys },
+  ]) {
+    const offConfig = parseIdentityConfig(environment)
+    const provider = createIdentityProvider(offConfig, gateway)
+    await expect(provider.startFace?.(faceInput)).rejects.toThrow("identity_provider_unavailable")
+    expect(await provider.describeFace?.("CERT-1")).toEqual({
+      errorCode: "identity_provider_unavailable",
+      requestId: null,
+      status: "error",
+    })
+  }
+  expect(gatewayCalls).toBe(0)
 })
