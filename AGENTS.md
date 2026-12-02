@@ -115,6 +115,15 @@
   login, session and per-customer scoping on the separate
   `feat/customer-login` branch only; it does not permit other initializer
   changes, wire protocol changes, commits or pushes without a later request.
+- On 2026-11-26 the user authorized adding a TikTok public statistics script to
+  the account pool so that all accounts in one pool can be collected, and on
+  2026-11-28 asked to keep whatever data can actually be captured. This covers
+  an optional `apps/crawler` process, additive migration 0089, pool crawl API
+  routes, a "采集数据" button and dialog, showing captured values in the pool
+  statistics and account list views, and tests. Captured values never modify
+  account records; figures that were not captured are shown as unknown and are
+  never estimated. The paid CAPTCHA solver stays off until explicitly
+  configured. The production Compose file and release pipeline are unchanged.
 - Deliver `docs/后端完善与联调说明.md` with compatibility, configuration,
   migrations, verification, rollback, and honestly reported remaining gaps.
 
@@ -124,6 +133,7 @@ This TypeScript monorepo uses pnpm workspaces:
 
 - `apps/web/src/`: React/Ant Design frontend: `features/`, `components/`, `app/`, and `assets/`.
 - `apps/api/src/`: Hono/Bun API. Keep routes, services, and repositories in `modules/`; schemas and migrations live in `db/`.
+- `apps/crawler/`: optional Bun + Playwright process that collects public TikTok statistics for account pools; it only talks to PostgreSQL.
 - `packages/storage-adapter/`: shared NAS storage interfaces and implementations.
 - Future device integrations belong in `packages/device-adapter/`; its contract must stay independent of a vendor protocol.
 - `infra/`: Docker Compose, nginx, environment templates, and smoke scripts.

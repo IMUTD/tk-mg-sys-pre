@@ -124,6 +124,34 @@ services:
     stop_grace_period: 30s
     networks: [backend]
 
+  # 账号池的 TikTok 数据采集，按需启用：docker compose --profile crawler up -d --build crawler
+  crawler:
+    profiles: ["crawler"]
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: crawler
+    restart: unless-stopped
+    init: true
+    shm_size: 1gb
+    environment:
+      DATABASE_URL: ${API_DATABASE_URL:-postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD_URL_ENCODED}@postgres:5432/${POSTGRES_DB}}
+      TIKTOK_PROXY_SERVER: ${TIKTOK_PROXY_SERVER:-}
+      TIKTOK_CRAWL_TIMEOUT_SECONDS: ${TIKTOK_CRAWL_TIMEOUT_SECONDS:-}
+      TIKTOK_CRAWL_SCROLL_DELAY_MS: ${TIKTOK_CRAWL_SCROLL_DELAY_MS:-}
+      TIKTOK_CRAWL_MAX_SCROLLS: ${TIKTOK_CRAWL_MAX_SCROLLS:-}
+      TIKTOK_CRAWL_IDLE_ROUNDS: ${TIKTOK_CRAWL_IDLE_ROUNDS:-}
+      TIKTOK_CRAWL_INTERVAL_SECONDS: ${TIKTOK_CRAWL_INTERVAL_SECONDS:-}
+      TIKTOK_CRAWL_CAPTCHA: ${TIKTOK_CRAWL_CAPTCHA:-off}
+      TIKTOK_CRAWL_CAPTCHA_MAX_CALLS: ${TIKTOK_CRAWL_CAPTCHA_MAX_CALLS:-}
+      SADCAPTCHA_API_KEY: ${SADCAPTCHA_API_KEY:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    networks: [backend]
+
   init-sync:
     profiles: ["initializer"]
     build:

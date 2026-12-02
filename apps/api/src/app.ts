@@ -1,6 +1,8 @@
 import { Hono } from "hono"
 import { registerIdentityGate } from "./modules/access/identity-gate"
 import { registerFoundationAccessRoutes } from "./modules/access/routes"
+import type { CrawlRepository } from "./modules/account-pool/crawl-repository"
+import { registerPoolCrawlRoutes } from "./modules/account-pool/crawl-routes"
 import { registerPoolRoutes } from "./modules/account-pool/pool-routes"
 import type { PoolService } from "./modules/account-pool/pool-service"
 import { registerAccountPoolRoutes } from "./modules/account-pool/routes"
@@ -43,6 +45,7 @@ type AppOptions = {
   readonly accessGroupRepository?: Pick<MemberRepository, "listGroups">
   readonly accountPoolService?: AccountPoolService
   readonly poolService?: PoolService
+  readonly crawlRepository?: CrawlRepository
   readonly accountService?: AccountService
   readonly deviceService?: DeviceService
   readonly deviceCommandService?: DeviceCommandService
@@ -121,6 +124,9 @@ export const createApp = (options: AppOptions = {}): Hono => {
     }
     if (options.poolService !== undefined) {
       registerPoolRoutes(app, authService, options.auditRepository, options.poolService)
+    }
+    if (options.crawlRepository !== undefined) {
+      registerPoolCrawlRoutes(app, authService, options.auditRepository, options.crawlRepository)
     }
     if (options.mallService !== undefined) {
       registerMallRoutes(app, options.authService, options.auditRepository, options.mallService)

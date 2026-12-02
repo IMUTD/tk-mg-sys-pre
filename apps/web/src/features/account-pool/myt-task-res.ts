@@ -8,6 +8,7 @@ import {
   statusLabel,
 } from "../accounts/myt-account"
 import { formatRemarks } from "../labels/remark-list"
+import type { PoolCrawlInfo } from "./api"
 
 export const POOL_BACK_TYPE_OPTIONS = [
   { label: "容器备份(内测)", value: "1" },
@@ -27,6 +28,7 @@ export const DEVICE_SEQ_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as con
 export type PoolBackType = (typeof POOL_BACK_TYPE_OPTIONS)[number]["value"]
 
 export type PoolAccount = {
+  crawl?: PoolCrawlInfo | undefined
   follower: number
   following: number
   heart: number
@@ -306,6 +308,31 @@ export const countMatchingAccounts = (
   }).length
 }
 
+/** A crawl read the profile but no video, so a total of zero would be wrong. */
+export const playsUnknown = (account: PoolAccount): boolean =>
+  account.crawl?.hasData === true && !account.crawl.playsKnown
+
+/** Some videos were never read, so the total is only a lower bound. */
+export const playsPartial = (account: PoolAccount): boolean => {
+  const crawl = account.crawl
+  return (
+    crawl?.hasData === true &&
+    crawl.playsKnown &&
+    crawl.status !== "complete" &&
+    crawl.videoCount !== null &&
+    crawl.collectedVideos < crawl.videoCount
+  )
+}
+
+/** The total as shown and exported; empty when unknown, with "read/total" when videos are missing. */
+export const playTotalText = (account: PoolAccount): string => {
+  if (playsUnknown(account)) return ""
+  const crawl = account.crawl
+  if (crawl?.hasData && crawl.videoCount !== null && crawl.collectedVideos < crawl.videoCount)
+    return `${account.playTotal}（${crawl.collectedVideos}/${crawl.videoCount} 条）`
+  return String(account.playTotal)
+}
+
 export const poolAccountsToCsv = (accounts: readonly PoolAccount[]): string => {
   const csvCell = (value: string): string => {
     const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
@@ -320,7 +347,7 @@ export const poolAccountsToCsv = (accounts: readonly PoolAccount[]): string => {
       statusLabel(item.status as "0" | "1"),
       String(item.follower),
       String(item.following),
-      String(item.playTotal),
+      playTotalText(item),
       formatRemarks(item.remark),
     ]
       .map(csvCell)

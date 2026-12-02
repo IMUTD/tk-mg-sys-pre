@@ -18,6 +18,7 @@ import {
 import "./account-pool.css"
 import { AccountListDialog, HelpDialog, ProgressDialog, StatsDialog } from "./analysis-dialogs"
 import { createAccountPoolsApi, poolRequestError, type StoredPool } from "./api"
+import { CrawlDialog } from "./crawl-dialog"
 import { PoolFilterDialog } from "./filter-dialog"
 import { TaskResFormDialog } from "./form-dialog"
 import {
@@ -72,6 +73,7 @@ export const AccountPoolListPage = ({
   const [editRecord, setEditRecord] = useState<MytTaskRes | null>(null)
   const [filterOpen, setFilterOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [crawlPool, setCrawlPool] = useState<MytTaskRes | null>(null)
   const [analysis, setAnalysis] = useState<AnalysisState>(null)
   const pools = useMemo(
     () => storedPools.map((item) => deskPool(item, devices)),
@@ -191,6 +193,7 @@ export const AccountPoolListPage = ({
     setFilterOpen(false)
     setEditRecord(null)
     setAnalysis(null)
+    setCrawlPool(null)
     setAnalysisLoading(null)
     detailRequest.current += 1
   }, [groupId])
@@ -340,10 +343,13 @@ export const AccountPoolListPage = ({
           >
             账号列表
           </Button>
+          <Button onClick={() => setCrawlPool(item)} size="small" type="link">
+            采集数据
+          </Button>
         </Space>
       ),
       title: "分析",
-      width: 280,
+      width: 350,
     },
     {
       key: "updateTime",
@@ -567,6 +573,16 @@ export const AccountPoolListPage = ({
         />
       ) : null}
       {helpOpen ? <HelpDialog onClose={() => setHelpOpen(false)} /> : null}
+      {crawlPool?.recordId === undefined || groupId === undefined ? null : (
+        <CrawlDialog
+          api={api}
+          canWrite={canWrite}
+          groupId={groupId}
+          onClose={() => setCrawlPool(null)}
+          poolId={crawlPool.recordId}
+          poolName={crawlPool.key}
+        />
+      )}
       {analysis?.kind === "stats" ? (
         <StatsDialog onClose={() => setAnalysis(null)} pool={analysis.pool} variant="main" />
       ) : null}

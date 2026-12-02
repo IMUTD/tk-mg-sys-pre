@@ -265,6 +265,17 @@ describe("AccountPoolListPage", () => {
     expect(within(stats).queryByText("查询成功")).not.toBeInTheDocument()
   })
 
+  it("opens the data collection dialog for one pool", async () => {
+    const status = vi.spyOn(state.api, "crawlStatus")
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText("1107发布")
+    await user.click(within(rowByText("1107发布")).getByRole("button", { name: "采集数据" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(await within(dialog).findByText("尚未采集过")).toBeInTheDocument()
+    expect(status).toHaveBeenCalledWith(poolTestGroup, "cccccccc-cccc-4ccc-8ccc-000000000101")
+  })
+
   it("deletes through the API and does not reappear after remount", async () => {
     const remove = vi.spyOn(state.api, "remove")
     const user = userEvent.setup()

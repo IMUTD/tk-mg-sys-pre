@@ -6,6 +6,7 @@ import { createApp } from "./app"
 import { createSqlClient } from "./db/client"
 import { purgeExpiredOperationalRows } from "./db/retention"
 import { createSecretCipher } from "./lib/crypto"
+import { createPostgresCrawlRepository } from "./modules/account-pool/crawl-repository"
 import { createPostgresPoolRepository } from "./modules/account-pool/pool-repository"
 import { createPoolService } from "./modules/account-pool/pool-service"
 import { createPostgresAccountPoolRepository } from "./modules/account-pool/repository"
@@ -158,6 +159,7 @@ export const createProductionApp = (config: ProductionAppConfig): ProductionApp 
     memberService,
     accountPoolService,
     poolService,
+    crawlRepository: createPostgresCrawlRepository(client, cipher),
     accountService,
     proxyService,
     resourceService,

@@ -5,10 +5,14 @@ import { useFilteredRowSelection } from "../../components/tables/filtered-select
 import { useClientPagination } from "../../components/tables/operation-controls"
 import { formatRemarks } from "../labels/remark-list"
 
+import { crawlOutcomeColor, crawlStatisticsLabel } from "./crawl-labels"
 import {
   type MytTaskRes,
   type PoolAccount,
   type PoolProgress,
+  playsPartial,
+  playsUnknown,
+  playTotalText,
   poolAccountsToCsv,
   progressPercent,
   statusLabel,
@@ -17,6 +21,28 @@ import {
 
 const STATS_NOTICE =
   "统计结果仅供参考，可能受平台延迟、网络波动及账号状态变化影响，请以平台实际数据为准。"
+
+const dailyPlays = (key: "playToday" | "playYesterday" | "playBeforeYesterday") =>
+  function render(_value: unknown, item: PoolAccount): ReactNode {
+    return item.crawl?.hasData ? "—" : item[key]
+  }
+
+const totalPlays = (_value: unknown, item: PoolAccount): ReactNode => playTotalText(item) || "—"
+
+/** The crawl found it banned, so the plays it still shows belong to videos it no longer has. */
+const crawlBanned = (item: PoolAccount): boolean => item.crawl?.status === "banned"
+
+/** Only an exact total can show that an account's plays are low. */
+const isBelow = (item: PoolAccount, minPlay: number): boolean =>
+  !crawlBanned(item) && !playsUnknown(item) && !playsPartial(item) && item.playTotal < minPlay
+
+const crawlTagTitle = (crawl: NonNullable<PoolAccount["crawl"]>): string => {
+  const captured =
+    crawl.hasData && crawl.collectedAt !== null
+      ? `数据采集时间：${new Date(crawl.collectedAt).toLocaleString("zh-CN", { hour12: false })}`
+      : ""
+  return [crawl.note, captured].filter((line) => line.length > 0).join("\n")
+}
 
 const downloadCsv = (csv: string, filename: string): void => {
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" })
@@ -79,7 +105,21 @@ export const StatsDialog = ({ onClose, pool, variant }: StatsDialogProps): React
   const { message } = App.useApp()
   const statsPaging = useClientPagination(String(pool.accounts.length))
   const banned = pool.accounts.filter((item) => item.status === "1").length
-  const playTotal = pool.accounts.reduce((sum, item) => sum + item.playTotal, 0)
+  // Kept apart: the crawl never changes the account's own status.
+  const foundBanned = pool.accounts.filter(
+    (item) => crawlBanned(item) && item.status !== "1",
+  ).length
+  const counted = pool.accounts.filter((item) => !crawlBanned(item))
+  const playTotal = counted.reduce((sum, item) => sum + item.playTotal, 0)
+  const unknown = counted.filter(playsUnknown).length
+  const partial = counted.filter(playsPartial).length
+  const caveats = [
+    partial === 0 ? "" : `${partial} 个账号只读到部分视频`,
+    unknown === 0 ? "" : `${unknown} 个账号播放量未知，未计入`,
+    counted.length === pool.accounts.length
+      ? ""
+      : `${pool.accounts.length - counted.length} 个封号账号未计入`,
+  ].filter((text) => text.length > 0)
   const columns: TableColumnsType<PoolAccount> = [
     { dataIndex: "uid", ellipsis: true, key: "uid", title: "UID", width: 180 },
     { dataIndex: "username", ellipsis: true, key: "username", title: "用户名", width: 140 },
@@ -92,17 +132,27 @@ export const StatsDialog = ({ onClose, pool, variant }: StatsDialogProps): React
     },
     { dataIndex: "follower", key: "follower", title: "粉丝", width: 80 },
     { dataIndex: "following", key: "following", title: "关注", width: 80 },
-    { dataIndex: "playToday", key: "playToday", title: "今日", width: 80 },
-    { dataIndex: "playYesterday", key: "playYesterday", title: "昨日", width: 80 },
-    { dataIndex: "playBeforeYesterday", key: "playBeforeYesterday", title: "前日", width: 80 },
-    { dataIndex: "playTotal", key: "playTotal", title: "播放总量", width: 90 },
+    { key: "playToday", render: dailyPlays("playToday"), title: "今日", width: 80 },
+    { key: "playYesterday", render: dailyPlays("playYesterday"), title: "昨日", width: 80 },
+    {
+      key: "playBeforeYesterday",
+      render: dailyPlays("playBeforeYesterday"),
+      title: "前日",
+      width: 80,
+    },
+    { key: "playTotal", render: totalPlays, title: "播放总量", width: 90 },
     {
       key: "queryStatus",
-      render: (_value: unknown, item: PoolAccount) => (
-        <Tag color={item.statisticsState === "stored" ? "success" : "default"}>
-          {item.statisticsState === "stored" ? "已存数据" : "未查询"}
-        </Tag>
-      ),
+      render: (_value: unknown, item: PoolAccount) =>
+        item.crawl === undefined ? (
+          <Tag color={item.statisticsState === "stored" ? "success" : "default"}>
+            {item.statisticsState === "stored" ? "已存数据" : "未查询"}
+          </Tag>
+        ) : (
+          <Tag color={crawlOutcomeColor(item.crawl.status)} title={crawlTagTitle(item.crawl)}>
+            {crawlStatisticsLabel(item.crawl.status)}
+          </Tag>
+        ),
       title: "查询状态",
       width: 90,
     },
@@ -132,7 +182,12 @@ export const StatsDialog = ({ onClose, pool, variant }: StatsDialogProps): React
       <Space className="stats-summary" wrap>
         <span>总数 {pool.accounts.length}</span>
         <span>封号 {banned}</span>
-        <span>播放总量 {playTotal}</span>
+        {foundBanned === 0 ? null : <span>{`采集发现封号 ${foundBanned}`}</span>}
+        <span>
+          {caveats.length === 0
+            ? `播放总量 ${playTotal}`
+            : `播放总量 ${playTotal}（${caveats.join("；")}）`}
+        </span>
         <Button
           onClick={() => {
             downloadCsv(poolAccountsToCsv(pool.accounts), `${pool.key}-统计.csv`)
@@ -242,7 +297,7 @@ export const AccountListDialog = ({ onClose, pool }: AccountListDialogProps): Re
     () =>
       minPlay === null
         ? [...pool.accounts]
-        : pool.accounts.filter((item) => item.playTotal < minPlay),
+        : pool.accounts.filter((item) => isBelow(item, minPlay)),
     [minPlay, pool.accounts],
   )
   const accountSelection = useFilteredRowSelection({
@@ -251,7 +306,7 @@ export const AccountListDialog = ({ onClose, pool }: AccountListDialogProps): Re
     rows: filtered,
     selectedKeys: selectedIds,
   })
-  const lowPlay = pool.accounts.filter((item) => item.playTotal < (minPlay ?? 0))
+  const lowPlay = pool.accounts.filter((item) => isBelow(item, minPlay ?? 0))
   const columns: TableColumnsType<PoolAccount> = [
     { dataIndex: "uid", ellipsis: true, key: "uid", title: "UID", width: 180 },
     { dataIndex: "username", ellipsis: true, key: "username", title: "用户名", width: 140 },
@@ -271,10 +326,11 @@ export const AccountListDialog = ({ onClose, pool }: AccountListDialogProps): Re
       width: 80,
     },
     { dataIndex: "follower", key: "follower", title: "粉丝", width: 80 },
-    { dataIndex: "playTotal", key: "playTotal", title: "播放总量", width: 90 },
+    { key: "playTotal", render: totalPlays, title: "播放总量", width: 90 },
     {
       key: "plays",
-      render: (_value: unknown, item: PoolAccount) => item.videoPlays.join(", "),
+      render: (_value: unknown, item: PoolAccount) =>
+        playsUnknown(item) ? "—" : item.videoPlays.join(", "),
       title: "播放量",
       width: 140,
     },

@@ -32,6 +32,88 @@ describe("account-pool API", () => {
     expect(saved.expiresAt).toBeInstanceOf(Date)
   })
 
+  it("drives a crawl through the pool's endpoints and keeps crawl details", async () => {
+    const counts = {
+      pending: 1,
+      complete: 0,
+      partial: 0,
+      private: 0,
+      not_found: 0,
+      banned: 0,
+      blocked: 0,
+      error: 0,
+      skipped: 0,
+    }
+    const job = {
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      status: "queued",
+      total: 1,
+      note: "",
+      createdAt: "2026-11-28T00:00:00.000Z",
+      startedAt: null,
+      finishedAt: null,
+      counts,
+    }
+    const details = poolTestDetails()
+    const crawl = {
+      status: "blocked",
+      note: "x",
+      hasData: true,
+      playsKnown: false,
+      videoCount: 3,
+      collectedVideos: 0,
+      collectedAt: "2026-11-28T00:00:00.000Z",
+    }
+    const seen: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url)
+        const body = request.method === "POST" ? await request.clone().text() : ""
+        seen.push(`${request.method} ${url.pathname.split(details.id)[1]}${url.search} ${body}`)
+        if (url.pathname.endsWith("/export")) return new Response("csv")
+        if (url.pathname.endsWith(details.id))
+          return Response.json({
+            ...details,
+            accounts: details.accounts.map((account) => ({ ...account, crawl })),
+          })
+        if (request.method === "GET") return Response.json({ job, issues: [] })
+        return Response.json(job)
+      }),
+    )
+    const api = createAccountPoolsApi()
+    const state = await api.crawlStatus(poolTestGroup, details.id)
+    expect(state.job?.createdAt).toBeInstanceOf(Date)
+    expect(state.job?.finishedAt).toBeNull()
+    await api.startCrawl(poolTestGroup, details.id, "incomplete")
+    await api.cancelCrawl(poolTestGroup, details.id)
+    expect(await (await api.exportCrawl(poolTestGroup, details.id, "videos")).text()).toBe("csv")
+    expect((await api.details(poolTestGroup, details.id)).accounts[0]?.crawl).toEqual(crawl)
+    expect(seen.slice(0, 4)).toEqual([
+      "GET /crawl ",
+      'POST /crawl {"mode":"incomplete"}',
+      "POST /crawl/cancel {}",
+      "GET /crawl/export?kind=videos ",
+    ])
+  })
+
+  it("refuses a crawl export that the server reports as cut off", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response('\uFEFF"username"\r\n"a"\r\n"导出中断：文件不完整，请重新导出。"\r\n'),
+      ),
+    )
+    const failure = await createAccountPoolsApi()
+      .exportCrawl(poolTestGroup, "pool", "videos")
+      .then(
+        () => null,
+        (error: unknown) => error,
+      )
+    expect(await poolRequestError(failure)).toBe("导出中断：文件不完整，请重新导出。")
+  })
+
   it("requests server pagination and filtered candidates", async () => {
     let payload: unknown
     const fetch = vi.fn(async (request: Request) => {

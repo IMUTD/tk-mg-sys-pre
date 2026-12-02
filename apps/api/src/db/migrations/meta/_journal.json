@@ -624,6 +624,13 @@
       "when": 1798713600000,
       "tag": "0088_identity_face_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0089_account_pool_crawl",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,8 @@ import type { Sql, TransactionSql } from "postgres"
 import { z } from "zod"
 
 import type { SecretCipher } from "../../lib/crypto"
+import { withCrawlData } from "./crawl-model"
+import { loadPoolCrawl } from "./crawl-repository"
 import { countDeskAccounts, listDeskAccounts, prepareDeskPool, readDeskQuery } from "./desk-pool"
 import {
   type AccountPool,
@@ -54,8 +56,11 @@ type SourceRow = {
   extra: Record<string, unknown>
 }
 
-const metric = (value: unknown): number =>
-  typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0
+// The driver returns bigint columns (follower, following, favorite) as strings.
+const metric = (value: unknown): number => {
+  const parsed = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value
+  return typeof parsed === "number" && Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : 0
+}
 const toSource = (row: SourceRow): PoolSourceAccount => ({
   id: row.id,
   deviceId: row.device_id,
@@ -111,6 +116,17 @@ const toPool = async (sql: QuerySql, row: PoolRow): Promise<AccountPool> => ({
   expiresAt: row.expires_at,
 })
 const needsDevice = (type: string) => ["1", "2", "4"].includes(type)
+const withPoolCrawl = async (
+  sql: QuerySql,
+  poolId: string,
+  accounts: readonly PoolSourceAccount[],
+): Promise<PoolSourceAccount[]> => {
+  const crawl = await loadPoolCrawl(sql, poolId)
+  return accounts.map((account) => {
+    const entry = crawl.get(account.id)
+    return withCrawlData(account, entry?.attempt, entry?.data)
+  })
+}
 
 const sourceWhere = (sql: QuerySql, groupId: string, filter: PoolSourceFilter) => sql`
   a.group_id = ${groupId} and a.deleted = false and a.transferred = false
@@ -342,7 +358,7 @@ export const createPostgresPoolRepository = (
         return {
           ...(await toPool(tx, row)),
           count,
-          accounts,
+          accounts: await withPoolCrawl(tx, poolId, accounts),
           progress: [
             {
               round: 1,
@@ -361,7 +377,7 @@ export const createPostgresPoolRepository = (
       const accounts = members.map((member) => member.snapshot)
       return {
         ...(await toPool(tx, row)),
-        accounts,
+        accounts: await withPoolCrawl(tx, poolId, accounts),
         progress: Array.from({ length: row.times }, (_, index) => {
           const round = index + 1
           const used = new Set(
@@ -387,6 +403,9 @@ export const createPostgresPoolRepository = (
       if (rows.length !== new Set(ids).size) throw new PoolError("account_pool_not_found")
       await tx`update operation_account_pool set deleted_at = now(), updated_at = now()
         where group_id = ${groupId} and id = any(${ids}::uuid[])`
+      await tx`update account_pool_crawl_job
+        set status = 'cancelled', finished_at = now(), note = '账号池已删除。'
+        where pool_id = any(${ids}::uuid[]) and status in ('queued', 'running')`
       for (const row of rows)
         await audit(tx, actorId, "account-pool.delete", `account-pool:${row.id}`)
       return rows.length

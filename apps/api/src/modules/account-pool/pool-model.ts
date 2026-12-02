@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { CrawlOutcome } from "./crawl-model"
 
 export const PoolIdSchema = z.string().uuid()
 export const PoolBackTypeSchema = z.enum(["1", "2", "3", "4", "5"])
@@ -191,6 +192,17 @@ export type PoolSourceAccount = {
   readonly updateTime: string
   readonly username: string
   readonly videoPlays: readonly number[]
+  readonly crawl?: PoolCrawlInfo
+}
+export type PoolCrawlInfo = {
+  readonly status: CrawlOutcome
+  readonly note: string
+  readonly hasData: boolean
+  /** False when no video could be read, so total plays must not be shown as zero. */
+  readonly playsKnown: boolean
+  readonly videoCount: number | null
+  readonly collectedVideos: number
+  readonly collectedAt: string | null
 }
 export type PoolDevice = {
   readonly id: string
@@ -237,7 +249,10 @@ export class PoolError extends Error {
       | "account_pool_empty"
       | "account_pool_expired"
       | "account_pool_consumption_conflict"
-      | "account_pool_in_use",
+      | "account_pool_in_use"
+      | "account_pool_crawl_active"
+      | "account_pool_crawl_not_active"
+      | "account_pool_crawl_nothing_to_do",
   ) {
     super(code)
     this.name = "PoolError"

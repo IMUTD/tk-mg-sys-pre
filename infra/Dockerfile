@@ -9,6 +9,7 @@ WORKDIR /workspace
 COPY package.json bun.lock pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json biome.jsonc ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/worker/package.json apps/worker/package.json
+COPY apps/crawler/package.json apps/crawler/package.json
 COPY packages/device-adapter/package.json packages/device-adapter/package.json
 COPY packages/task-execution/package.json packages/task-execution/package.json
 COPY apps/web/package.json apps/web/package.json
@@ -45,6 +46,18 @@ COPY . .
 ENV NODE_ENV=production
 
 CMD ["bun", "apps/worker/src/main.ts"]
+
+# TikTok public statistics collector. Kept apart so Chromium never enters the API image.
+FROM dependencies AS crawler
+
+# The browser build and its system libraries must match the installed Playwright version.
+RUN cd apps/crawler && bun --bun run install-browser -- --with-deps
+
+COPY . .
+
+ENV NODE_ENV=production
+
+CMD ["bun", "apps/crawler/src/main.ts"]
 
 FROM dependencies AS web-build
 

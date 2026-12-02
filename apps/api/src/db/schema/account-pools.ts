@@ -132,3 +132,84 @@ export const operationAccountPoolConsumptions = pgTable(
     index("operation_account_pool_consumption_round_index").on(table.poolId, table.round),
   ],
 )
+
+// TikTok public statistics collected by apps/crawler. Account records are never written back.
+export const accountPoolCrawlJobs = pgTable(
+  "account_pool_crawl_job",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => accessGroups.id, { onDelete: "restrict" }),
+    poolId: uuid("pool_id")
+      .notNull()
+      .references(() => operationAccountPools.id, { onDelete: "restrict" }),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    status: text("status").notNull().default("queued"),
+    note: text("note").notNull().default(""),
+    runnerId: uuid("runner_id"),
+    heartbeatAt: timestamp("heartbeat_at", { mode: "date", withTimezone: true }),
+    createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).defaultNow().notNull(),
+    startedAt: timestamp("started_at", { mode: "date", withTimezone: true }),
+    finishedAt: timestamp("finished_at", { mode: "date", withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("account_pool_crawl_job_active_unique")
+      .on(table.poolId)
+      .where(sql`${table.status} in ('queued', 'running')`),
+    index("account_pool_crawl_job_pool_index").on(table.poolId, table.createdAt),
+    check(
+      "account_pool_crawl_job_status_check",
+      sql`${table.status} in ('queued', 'running', 'done', 'cancelled', 'failed')`,
+    ),
+  ],
+)
+
+export const accountPoolCrawlItems = pgTable(
+  "account_pool_crawl_item",
+  {
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => accountPoolCrawlJobs.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id").notNull(),
+    position: integer("position").notNull(),
+    username: text("username").notNull(),
+    status: text("status").notNull().default("pending"),
+    note: text("note").notNull().default(""),
+    finishedAt: timestamp("finished_at", { mode: "date", withTimezone: true }),
+    attempts: integer("attempts").notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.jobId, table.accountId] }),
+    unique("account_pool_crawl_item_position_unique").on(table.jobId, table.position),
+    check(
+      "account_pool_crawl_item_status_check",
+      sql`${table.status} in ('pending', 'complete', 'partial', 'private', 'not_found', 'banned', 'blocked', 'error', 'skipped')`,
+    ),
+  ],
+)
+
+export const accountPoolCrawlResults = pgTable(
+  "account_pool_crawl_result",
+  {
+    poolId: uuid("pool_id")
+      .notNull()
+      .references(() => operationAccountPools.id, { onDelete: "restrict" }),
+    accountId: uuid("account_id").notNull(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => accountPoolCrawlJobs.id, { onDelete: "cascade" }),
+    username: text("username").notNull(),
+    follower: bigint("follower", { mode: "number" }).notNull(),
+    following: bigint("following", { mode: "number" }).notNull(),
+    videoCount: bigint("video_count", { mode: "number" }).notNull(),
+    videos: jsonb("videos").notNull().default([]),
+    collectedVideos: integer("collected_videos").notNull().default(0),
+    playTotal: bigint("play_total", { mode: "number" }).notNull().default(0),
+    newestPlays: jsonb("newest_plays").notNull().default([]),
+    collectedAt: timestamp("collected_at", { mode: "date", withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.poolId, table.accountId] })],
+)

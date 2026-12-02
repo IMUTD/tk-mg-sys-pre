@@ -115,7 +115,31 @@ export const createPoolTestApi = () => {
         ? filter.tagInclude.every((tag) => account.tagBucket.includes(tag))
         : filter.tagInclude.some((tag) => account.tagBucket.includes(tag)))) &&
     !filter.tagExclude.some((tag) => account.tagBucket.includes(tag))
+  const idleCrawl = {
+    id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    status: "queued" as const,
+    total: 0,
+    note: "",
+    createdAt: new Date("2026-11-28T00:00:00.000Z"),
+    startedAt: null,
+    finishedAt: null,
+    counts: {
+      pending: 0,
+      complete: 0,
+      partial: 0,
+      private: 0,
+      not_found: 0,
+      banned: 0,
+      blocked: 0,
+      error: 0,
+      skipped: 0,
+    },
+  }
   const api: AccountPoolsApi = {
+    crawlStatus: async () => ({ job: null, issues: [] }),
+    startCrawl: async () => idleCrawl,
+    cancelCrawl: async () => ({ ...idleCrawl, status: "cancelled" }),
+    exportCrawl: async () => new Blob([]),
     list: async (_groupId, query) => {
       const found = pools
         .filter((pool) => {

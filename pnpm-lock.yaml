@@ -79,6 +79,28 @@ importers:
         specifier: ^0.31.10
         version: 0.31.10
 
+  apps/crawler:
+    dependencies:
+      ky:
+        specifier: ^1.14.3
+        version: 1.14.3
+      playwright:
+        specifier: ^1.63.0
+        version: 1.63.0
+      postgres:
+        specifier: ^3.4.9
+        version: 3.4.9
+      zod:
+        specifier: ^4.3.5
+        version: 4.6.2
+    devDependencies:
+      bun-types:
+        specifier: ^1.4.2
+        version: 1.4.2
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   apps/web:
     dependencies:
       '@ant-design/icons':

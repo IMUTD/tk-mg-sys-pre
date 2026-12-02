@@ -2,7 +2,48 @@ import ky, { HTTPError } from "ky"
 import { z } from "zod"
 import { apiFetch } from "../../lib/api/api-fetch"
 import { resolveApiBaseUrl } from "../../lib/api/auth-api"
+import { CRAWL_OUTCOMES } from "./crawl-labels"
 
+const CrawlInfoSchema = z.object({
+  status: z.enum(CRAWL_OUTCOMES),
+  note: z.string(),
+  hasData: z.boolean(),
+  playsKnown: z.boolean(),
+  videoCount: z.number().nullable(),
+  collectedVideos: z.number(),
+  collectedAt: z.string().nullable(),
+})
+const CrawlJobSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(["queued", "running", "done", "cancelled", "failed"]),
+  total: z.number().int(),
+  note: z.string(),
+  createdAt: z.coerce.date(),
+  startedAt: z.coerce.date().nullable(),
+  finishedAt: z.coerce.date().nullable(),
+  counts: z.object({
+    pending: z.number().int(),
+    complete: z.number().int(),
+    partial: z.number().int(),
+    private: z.number().int(),
+    not_found: z.number().int(),
+    banned: z.number().int(),
+    blocked: z.number().int(),
+    error: z.number().int(),
+    skipped: z.number().int(),
+  }),
+})
+const CrawlStateSchema = z.object({
+  job: CrawlJobSchema.nullable(),
+  issues: z.array(
+    z.object({
+      accountId: z.string().uuid(),
+      username: z.string(),
+      status: z.enum(CRAWL_OUTCOMES),
+      note: z.string(),
+    }),
+  ),
+})
 const SourceSchema = z.object({
   id: z.string().uuid(),
   deviceId: z.string().uuid().nullable(),
@@ -27,6 +68,7 @@ const SourceSchema = z.object({
   updateTime: z.string(),
   username: z.string(),
   videoPlays: z.array(z.number()),
+  crawl: CrawlInfoSchema.optional(),
 })
 const DeskQuerySchema = z.object({
   app: z.string(),
@@ -111,6 +153,9 @@ const ListSchema = z.object({
   pageSize: z.number().int(),
 })
 
+export type PoolCrawlInfo = z.infer<typeof CrawlInfoSchema>
+export type CrawlJob = z.infer<typeof CrawlJobSchema>
+export type CrawlState = z.infer<typeof CrawlStateSchema>
 export type PoolSource = z.infer<typeof SourceSchema>
 export type SourceFilter = z.infer<typeof FilterSchema>
 export type StoredPool = z.infer<typeof PoolSchema>
@@ -153,11 +198,42 @@ export const createAccountPoolsApi = () => {
     remove: async (groupId: string, ids: readonly string[]) => {
       await client.post(`${root(groupId)}/batch-delete`, { json: { ids } })
     },
+    crawlStatus: async (groupId: string, id: string) =>
+      CrawlStateSchema.parse(await client.get(`${root(groupId)}/${id}/crawl`).json()),
+    // Resolving a large filter pool can take a while.
+    startCrawl: async (groupId: string, id: string, mode: "all" | "incomplete") =>
+      CrawlJobSchema.parse(
+        await client
+          .post(`${root(groupId)}/${id}/crawl`, { json: { mode }, timeout: 60_000 })
+          .json(),
+      ),
+    cancelCrawl: async (groupId: string, id: string) =>
+      CrawlJobSchema.parse(
+        await client.post(`${root(groupId)}/${id}/crawl/cancel`, { json: {} }).json(),
+      ),
+    exportCrawl: async (groupId: string, id: string, kind: "accounts" | "videos") => {
+      const blob = await client
+        .get(`${root(groupId)}/${id}/crawl/export`, { searchParams: { kind }, timeout: 60_000 })
+        .blob()
+      // The server can only report a failure part-way through by ending the file with this line.
+      const tail = await blob.slice(Math.max(0, blob.size - 512)).text()
+      if (tail.includes(CRAWL_EXPORT_INTERRUPTED)) throw new CrawlExportInterrupted()
+      return blob
+    },
   }
 }
 export type AccountPoolsApi = ReturnType<typeof createAccountPoolsApi>
 
+const CRAWL_EXPORT_INTERRUPTED = "导出中断：文件不完整，请重新导出。"
+export class CrawlExportInterrupted extends Error {
+  constructor() {
+    super(CRAWL_EXPORT_INTERRUPTED)
+    this.name = "CrawlExportInterrupted"
+  }
+}
+
 export const poolRequestError = async (error: unknown): Promise<string> => {
+  if (error instanceof CrawlExportInterrupted) return error.message
   if (error instanceof HTTPError) {
     const body: unknown = await error.response
       .clone()
@@ -170,6 +246,9 @@ export const poolRequestError = async (error: unknown): Promise<string> => {
       account_pool_empty: "没有可加入的账号",
       account_pool_not_found: "账号池不存在或无权访问",
       account_pool_expired: "账号池已过期",
+      account_pool_crawl_active: "这个账号池正在采集",
+      account_pool_crawl_not_active: "当前没有进行中的采集",
+      account_pool_crawl_nothing_to_do: "没有需要补采的账号",
       permission_denied: "没有操作权限",
     }
     if (typeof code === "string" && errors[code]) return errors[code]
