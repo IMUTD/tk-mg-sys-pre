@@ -391,17 +391,83 @@ describe("WebApp route protection", () => {
     expect(screen.queryByRole("link", { name: "成员与权限" })).not.toBeInTheDocument()
   })
 
-  it("expands operations, engineering, and resources after login", async () => {
+  it("expands customers, operations, engineering, and resources after login", async () => {
     const api = createAuthenticatedApi(administrator)
     renderApplication(api, "/overview")
     expect(await pageCrumb("运营概览")).toBeVisible()
-    for (const name of ["运营中心", "工程中心", "资源中心"]) {
+    for (const name of ["客户中心", "运营中心", "工程中心", "资源中心"]) {
       expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-expanded", "true")
     }
     expect(screen.queryByRole("menuitem", { name: "营销中心" })).not.toBeInTheDocument()
     for (const name of ["积分商场", "商家中心", "制作中心"]) {
       expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-expanded", "false")
     }
+  })
+
+  it("groups customers, box time and identity checks under 客户中心 for the platform", async () => {
+    const platform = {
+      ...administrator,
+      identity: {
+        canAccessBusiness: true,
+        canVerify: true,
+        isPlatformAdmin: true,
+        mode: "enforced" as const,
+        required: true,
+        status: "verified" as const,
+        version: 1,
+      },
+      isPlatformAdmin: true,
+    }
+    renderApplication(createAuthenticatedApi(platform), "/customers")
+    expect(await pageCrumb("客户管理")).toBeVisible()
+    const center = screen.getByRole("menuitem", { name: "客户中心" }).closest("li")
+    expect(center).not.toBeNull()
+    const inCenter = within(center as HTMLElement)
+    expect(inCenter.getByRole("link", { name: "客户管理" })).toHaveAttribute("href", "/customers")
+    expect(inCenter.getByRole("link", { name: "盒子时长" })).toHaveAttribute(
+      "href",
+      "/operations/box-service",
+    )
+    expect(inCenter.getByRole("link", { name: "实名认证管理" })).toHaveAttribute(
+      "href",
+      "/identity-verifications",
+    )
+    const operations = screen.getByRole("menuitem", { name: "运营中心" }).closest("li")
+    const inOperations = within(operations as HTMLElement)
+    expect(inOperations.queryByRole("link", { name: "盒子时长" })).not.toBeInTheDocument()
+    expect(inOperations.getByRole("link", { name: "时长订单" })).toBeVisible()
+    expect(screen.getAllByRole("link", { name: "客户管理" })).toHaveLength(1)
+  })
+
+  it("selects only 客户中心 on the box time page", async () => {
+    renderApplication(createAuthenticatedApi(administrator), "/operations/box-service")
+    expect(await pageCrumb("盒子时长")).toBeVisible()
+    expect(screen.getByRole("menuitem", { name: "客户中心" }).closest("li")).toHaveClass(
+      "ant-menu-submenu-selected",
+    )
+    expect(screen.getByRole("menuitem", { name: "运营中心" }).closest("li")).not.toHaveClass(
+      "ant-menu-submenu-selected",
+    )
+  })
+
+  it("keeps box time and its orders away from a box administrator", async () => {
+    const tenant = {
+      ...administrator,
+      scope: { ...administrator.scope, groupIds: [mallGroup], restrictGroups: true },
+    }
+    renderApplication(createAuthenticatedApi(tenant), "/operations/box-service")
+    expect(await pageCrumb("运营概览")).toBeVisible()
+    expect(screen.queryByText("客户中心")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "盒子时长" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "时长订单" })).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "盒子管理" })).toBeVisible()
+  })
+
+  it("keeps box time and its orders away from a second-level member", async () => {
+    renderApplication(createAuthenticatedApi(operationsDirector), "/operations/box-orders")
+    expect(await pageCrumb("运营概览")).toBeVisible()
+    expect(screen.queryByRole("link", { name: "盒子时长" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "时长订单" })).not.toBeInTheDocument()
   })
 
   it("does not select 运营中心 on first-level work logs and members", async () => {

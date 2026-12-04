@@ -234,11 +234,13 @@ export const isPlatformUser = (scope: {
   readonly role: string
 }): boolean => scope.role === "administrator" && scope.restrictGroups !== true
 
+/** 盒子时长和时长订单只给平台方：客户方、盒子管理员和二级用户都不能进入，也不能被勾选开通。 */
+export const PLATFORM_ONLY_PAGE_KEYS: readonly PageKey[] = [PageKey.BoxService, PageKey.BoxOrders]
+
+const underPath = (path: string, key: string): boolean => path === key || path.startsWith(`${key}/`)
+
 export const isPlatformOnlyPath = (path: string): boolean =>
-  path === "/merchant" ||
-  path.startsWith("/merchant/") ||
-  path === "/customers" ||
-  path.startsWith("/customers/")
+  ["/merchant", "/customers", ...PLATFORM_ONLY_PAGE_KEYS].some((key) => underPath(path, key))
 
 export const canViewScopedPage = (
   scope: {
@@ -268,6 +270,8 @@ export const canDeletePage = (
 
 export const firstAccessiblePath = (role: string, pages?: readonly PageAccess[]): string => {
   if (role === "administrator") return PageKey.Overview
-  const accessible = pagesForUser(role, pages).find((page) => page.canView)
+  const accessible = pagesForUser(role, pages).find(
+    (page) => page.canView && !isPlatformOnlyPath(page.key),
+  )
   return accessible?.key ?? PageKey.Overview
 }

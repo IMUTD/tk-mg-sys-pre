@@ -5,6 +5,7 @@ import { apiFetch } from "../../lib/api/api-fetch"
 import { AiStudio } from "./ai-studio"
 import { ApiLab } from "./api-lab"
 import "./behaviors.css"
+import { SERVICE_EXPIRED_TEXT } from "../box-service/expired-notice"
 import { ChainList } from "./chain-list"
 import { loadChains, touchChainTest } from "./chain-store"
 import { CloudPanel } from "./cloud-panel"
@@ -371,7 +372,7 @@ export const BehaviorsPage = ({ canDelete, canWrite }: BehaviorsPageProps): Reac
       const at = nowText()
       const failure =
         body?.error === "service_expired"
-          ? "盒子已到期，请到「盒子使用时长」页续费"
+          ? SERVICE_EXPIRED_TEXT
           : body?.error === "备注过长" ||
               body?.error === "备注无效" ||
               body?.error === "行为链名无效" ||

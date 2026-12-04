@@ -17,6 +17,12 @@ import { type IdentityApi, identityApi, type PlatformIdentity } from "./api"
 import { IdentityHistoryDialog } from "./history-dialog"
 import { identityErrorText, statusLabels } from "./status"
 
+const levelLabels: Record<PlatformIdentity["level"], string> = {
+  platform: "平台方",
+  primary: "管理员",
+  secondary: "二级账号",
+}
+
 export const PlatformIdentityPage = ({
   viewerId,
   api = identityApi,
@@ -28,6 +34,7 @@ export const PlatformIdentityPage = ({
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
   const [status, setStatus] = useState("")
+  const [level, setLevel] = useState("")
   const [dates, setDates] = useState<{ from: string; to: string } | null>(null)
   const [target, setTarget] = useState<PlatformIdentity | null>(null)
   const [historyTarget, setHistoryTarget] = useState<PlatformIdentity | null>(null)
@@ -37,11 +44,12 @@ export const PlatformIdentityPage = ({
   const [error, setError] = useState("")
   const commandKey = useRef("")
   const list = useQuery({
-    queryKey: ["platform-identities", viewerId, page, search, status, dates],
+    queryKey: ["platform-identities", viewerId, page, search, status, level, dates],
     queryFn: () => {
       const params = new URLSearchParams({ page: String(page), pageSize: "20" })
       if (search !== "") params.set("q", search)
       if (status !== "") params.set("status", status)
+      if (level !== "") params.set("level", level)
       if (dates !== null) {
         params.set("from", dates.from)
         params.set("to", dates.to)
@@ -92,14 +100,14 @@ export const PlatformIdentityPage = ({
     }
   }
   return (
-    <Card title="管理员实名认证管理">
+    <Card title="实名认证管理">
       <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
         <Typography.Paragraph type="secondary">
-          解绑会使目标管理员退出登录，之后需要重新认证；历史订单和任务不会被删除。
+          这里列出所有账号，包括管理员和二级账号。解绑会使该账号退出登录，之后需要重新认证；历史订单和任务不会被删除。
         </Typography.Paragraph>
         <Space wrap>
           <Input.Search
-            aria-label="搜索管理员账号"
+            aria-label="搜索账号"
             placeholder="搜索账号或名称"
             allowClear
             onSearch={(value) => {
@@ -126,6 +134,22 @@ export const PlatformIdentityPage = ({
                 "error",
                 "unbound",
               ].map((value) => ({ value, label: statusLabels[value] })),
+            ]}
+          />
+          <Select
+            aria-label="账号类型筛选"
+            value={level}
+            style={{ minWidth: 120 }}
+            onChange={(value) => {
+              setLevel(value)
+              setPage(1)
+            }}
+            options={[
+              { value: "", label: "全部账号" },
+              ...(["primary", "secondary", "platform"] as const).map((value) => ({
+                value,
+                label: levelLabels[value],
+              })),
             ]}
           />
           <Button onClick={() => void list.refetch()}>刷新</Button>
@@ -159,13 +183,22 @@ export const PlatformIdentityPage = ({
           }}
           columns={[
             {
-              title: "管理员",
+              title: "账号",
               key: "account",
               render: (_, row) => (
                 <>
                   <div>{row.displayName || row.email}</div>
                   <Typography.Text type="secondary">{row.email}</Typography.Text>
                 </>
+              ),
+            },
+            {
+              title: "账号类型",
+              key: "level",
+              render: (_, row) => (
+                <Tag color={row.level === "secondary" ? "blue" : "gold"}>
+                  {levelLabels[row.level]}
+                </Tag>
               ),
             },
             {
@@ -241,7 +274,7 @@ export const PlatformIdentityPage = ({
             type="warning"
             showIcon
             title={`将解除 ${target?.email ?? ""} 的实名绑定`}
-            description="目标管理员的全部会话将失效，重新登录后需要再次认证。此操作不会删除阿里云侧的历史核验记录。"
+            description="该账号的全部会话将失效，重新登录后需要再次认证。此操作不会删除阿里云侧的历史核验记录。"
           />
           {error !== "" && <Alert type="error" title={error} />}
           <label htmlFor="unbind-reason">解绑原因</label>

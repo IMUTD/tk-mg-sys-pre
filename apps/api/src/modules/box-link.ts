@@ -28,7 +28,7 @@ import {
   WatchSchema,
 } from "./box-contract"
 import { markBoxesWithoutHeartbeat, presenceHolder, sqlState, tryAcquirePresenceLease } from "./box-presence"
-import { serviceActive } from "./box-service-limit"
+import { isLimitedHost, serviceActive } from "./box-service-limit"
 import { registerTaskChains } from "./task-chains"
 import {
   administratorFor,
@@ -2078,6 +2078,7 @@ export const registerBoxLink = (
         d.memory, d.disk, d.disk_pct as "diskPct", d.enabled, d.status,
         d.last_seen_at as "lastSeenAt", d.updated_at as "updatedAt", d.group_id as "groupId",
         d.sequence_no as "sequenceNo", g.id as "boxGroupId", g.name as "boxGroupName",
+        d.service_until as "serviceUntil",
         coalesce((
           select json_agg(json_build_object('id', r.id, 'name', r.name) order by r.name)
           from device_remark dr
@@ -2114,7 +2115,15 @@ export const registerBoxLink = (
         )
       order by d.host
     `
-    return context.json(rows)
+    // 测试期只有部分盒子按时长限制；不受限制的盒子到期也能用，页面要说明。
+    return context.json(
+      rows.map((row) => ({
+        ...row,
+        limited: isLimitedHost(String(row["host"] ?? "")),
+        serviceUntil:
+          row["serviceUntil"] instanceof Date ? row["serviceUntil"].toISOString() : null,
+      })),
+    )
   })
 
   app.get("/api/box-labels", async (context) => {

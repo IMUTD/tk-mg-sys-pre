@@ -105,7 +105,10 @@ export type UnbindResult = {
   readonly version: number
   readonly replayed: boolean
 }
+/** 平台方；一级账号（客户方、盒子管理员）；二级账号（一级账号在本系统建的成员）。 */
+export type AccountLevel = "platform" | "primary" | "secondary"
 export type ListQuery = {
+  readonly level?: AccountLevel | undefined
   readonly page: number
   readonly pageSize: number
   readonly q?: string | undefined
@@ -114,6 +117,7 @@ export type ListQuery = {
   readonly to?: Date | undefined
 }
 export type PlatformIdentity = IdentitySummary & {
+  readonly level: AccountLevel
   readonly userId: string
   readonly email: string
   readonly displayName: string

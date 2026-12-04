@@ -803,6 +803,39 @@ describe("initializer and box software integration", () => {
     },
   )
 
+  pgTest("lists when each box's paid time ends", async () => {
+    const { sql, app, cookie, device } = await setup()
+    const until = new Date("2027-01-31T08:00:00.000Z")
+    await sql`update device set service_until = ${until} where id = ${device.id}`
+    const list = z
+      .array(
+        z.object({
+          host: z.string(),
+          limited: z.boolean(),
+          serviceUntil: z.string().nullable(),
+        }),
+      )
+      .parse(await (await app.request("/api/devices", { headers: { cookie } })).json())
+    expect(list).toHaveLength(1)
+    expect(list[0]?.serviceUntil).toBe(until.toISOString())
+    await sql`update device set service_until = null where id = ${device.id}`
+    const read = async () =>
+      z
+        .array(z.object({ limited: z.boolean(), serviceUntil: z.string().nullable() }))
+        .parse(await (await app.request("/api/devices", { headers: { cookie } })).json())[0]
+    const saved = process.env["BOX_SERVICE_LIMITED_HOSTS"]
+    try {
+      // Testing phase: only the listed hosts are held to their paid time.
+      process.env["BOX_SERVICE_LIMITED_HOSTS"] = list[0]?.host ?? ""
+      expect(await read()).toEqual({ limited: true, serviceUntil: null })
+      process.env["BOX_SERVICE_LIMITED_HOSTS"] = "198.51.100.250"
+      expect(await read()).toEqual({ limited: false, serviceUntil: null })
+    } finally {
+      if (saved === undefined) delete process.env["BOX_SERVICE_LIMITED_HOSTS"]
+      else process.env["BOX_SERVICE_LIMITED_HOSTS"] = saved
+    }
+  })
+
   pgTest(
     "isolates administrator data, tasks and work from another administrator",
     async () => {

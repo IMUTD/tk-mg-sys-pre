@@ -98,14 +98,14 @@ test("creates, searches, updates, and deletes a member through the administrator
   await expect(page.getByText("member-password-123")).toHaveCount(0)
   await page.getByLabel("搜索成员").fill("operator@")
   await page.getByRole("button", { name: "编辑 路飞" }).first().click()
-  await chooseAntOption(page, "角色", "管理员")
+  // 成员与权限只管二级账号，角色里没有“管理员”。
+  await chooseAntOption(page, "角色", "运营部长")
   await page.getByRole("switch", { name: "启用成员" }).click()
   await page.getByRole("button", { name: "保存成员" }).click()
 
   await expect(page.getByRole("cell", { exact: true, name: "停用" })).toBeVisible()
-  await expect(page.getByRole("cell", { exact: true, name: "管理员" })).toBeVisible()
-  await expect(page.getByText("全部权限")).toBeVisible()
-  await expect(page.getByRole("button", { name: "配置 路飞 的成员权限" })).toHaveCount(0)
+  await expect(page.getByRole("cell", { exact: true, name: "运营部长" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "配置 路飞 的成员权限" })).toBeVisible()
   expect(createdPayload).toMatchObject({
     displayName: "路飞",
     password: "member-password-123",
@@ -113,7 +113,7 @@ test("creates, searches, updates, and deletes a member through the administrator
   })
   expect(updatedPayload).toMatchObject({
     enabled: false,
-    role: "administrator",
+    role: "operations_director",
   })
 
   await page.getByRole("button", { name: "删除 路飞" }).click()

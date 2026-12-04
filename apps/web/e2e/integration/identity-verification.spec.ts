@@ -69,7 +69,7 @@ test("real browser uploads, binds, platform unbinds and the old session loses ac
   await expect(page.getByText("1101**********002X", { exact: true })).toBeVisible()
   await expect(page.getByLabel("身份证人像面", { exact: true })).toHaveCount(0)
   await page.screenshot({ path: "/tmp/tk-mg-identity-qa/verified-desktop.png", fullPage: true })
-  await page.getByRole("link", { name: "盒子时长", exact: true }).click()
+  await page.getByRole("link", { name: "盒子管理", exact: true }).click()
   const context = await browser.newContext({ baseURL: "http://127.0.0.1:4189" })
   try {
     const platform = await context.newPage()

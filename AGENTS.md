@@ -124,6 +124,16 @@
   account records; figures that were not captured are shown as unknown and are
   never estimated. The paid CAPTCHA solver stays off until explicitly
   configured. The production Compose file and release pipeline are unchanged.
+- On 2026-12-02 the user asked to group customer management, box time
+  (`盒子时长`) and identity verification management under a platform-only
+  "客户中心" menu; to list only second-level accounts on the members page; to
+  hide box time and box time orders from everyone except the platform; to let
+  the platform manage the identity verification of every account, second-level
+  ones included; and to show each box's paid-time expiry in box management.
+  This covers the navigation, page guards, members list filter, identity list
+  account type, box list expiry field and column, wording, tests and docs.
+  Page URLs stay the same and there is no migration. The box time APIs keep
+  their existing scope.
 - Deliver `docs/后端完善与联调说明.md` with compatibility, configuration,
   migrations, verification, rollback, and honestly reported remaining gaps.
 

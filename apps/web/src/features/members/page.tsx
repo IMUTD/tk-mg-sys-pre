@@ -12,7 +12,7 @@ import {
 } from "antd"
 import { type ReactNode, useMemo, useState } from "react"
 
-import { MEMBER_ROLE_OPTIONS, ROLE_LABELS } from "../../lib/pages"
+import { CONFIGURABLE_ROLE_OPTIONS, ROLE_LABELS } from "../../lib/pages"
 import { useAuth } from "../auth/auth-provider"
 import {
   createMembersApi,
@@ -257,7 +257,7 @@ export const MemberPage = ({ api: suppliedApi }: MemberPageProps): ReactNode => 
           allowClear
           aria-label="筛选角色"
           onChange={setRoleFilter}
-          options={[...MEMBER_ROLE_OPTIONS]}
+          options={[...CONFIGURABLE_ROLE_OPTIONS]}
           placeholder="全部角色"
           style={{ width: 160 }}
           value={roleFilter}

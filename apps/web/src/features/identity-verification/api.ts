@@ -24,6 +24,7 @@ const AttemptSchema = z.object({
 })
 export type IdentityAttempt = z.infer<typeof AttemptSchema>
 const PlatformIdentitySchema = IdentitySummarySchema.extend({
+  level: z.enum(["platform", "primary", "secondary"]),
   userId: z.string(),
   email: z.string(),
   displayName: z.string(),

@@ -2,7 +2,12 @@ import { Alert, App, Button, Modal, Switch, Table, Typography } from "antd"
 import type { ColumnsType } from "antd/es/table"
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 
-import { ADMIN_ONLY_PAGE_KEYS, isDeleteLockedPath, PAGE_CATALOG } from "../../lib/pages"
+import {
+  ADMIN_ONLY_PAGE_KEYS,
+  isDeleteLockedPath,
+  PAGE_CATALOG,
+  PLATFORM_ONLY_PAGE_KEYS,
+} from "../../lib/pages"
 import type { Member, MembersApi, PageAccess } from "./api"
 
 type MemberPermissionPanelProps = {
@@ -46,7 +51,10 @@ export const MemberPermissionPanel = ({
   }, [load])
   const rows = useMemo<readonly Row[]>(
     () =>
-      PAGE_CATALOG.filter((page) => !ADMIN_ONLY_PAGE_KEYS.includes(page.key)).map((page) => {
+      PAGE_CATALOG.filter(
+        (page) =>
+          !ADMIN_ONLY_PAGE_KEYS.includes(page.key) && !PLATFORM_ONLY_PAGE_KEYS.includes(page.key),
+      ).map((page) => {
         const access = pages.find((item) => item.key === page.key)
         return {
           canDelete: access?.canDelete ?? false,
@@ -80,7 +88,13 @@ export const MemberPermissionPanel = ({
     setSaving(true)
     setError(false)
     try {
-      setPages(await api.replaceMemberPermissions(member.id, pages))
+      // 盒子时长和时长订单只给平台方，旧的角色默认值里可能还开着，保存时一并关掉。
+      const allowed = pages.map((page) =>
+        PLATFORM_ONLY_PAGE_KEYS.some((key) => key === page.key)
+          ? { canDelete: false, canView: false, key: page.key }
+          : page,
+      )
+      setPages(await api.replaceMemberPermissions(member.id, allowed))
       message.success("成员权限已保存")
       onClose()
     } catch {

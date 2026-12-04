@@ -18,6 +18,7 @@ import {
 import type { ColumnsType } from "antd/es/table"
 import { HTTPError } from "ky"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
+import { ExpiryCell } from "../box-service/expiry-cell"
 import { type BoxLabel, createDevicesApi, type DevicesApi, type OwnedBox } from "./api"
 import { hideMiddle, shortDate } from "./myt-device"
 import "./devices.css"
@@ -661,6 +662,11 @@ export const DeviceListPage = ({
           </div>
         )
       },
+    },
+    {
+      title: "到期时间",
+      width: 210,
+      render: (_value, box) => <ExpiryCell limited={box.limited} serviceUntil={box.serviceUntil} />,
     },
     {
       title: "上报/更新时间",

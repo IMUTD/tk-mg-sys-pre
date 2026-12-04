@@ -36,6 +36,36 @@ describe("DeviceListPage", () => {
     expect(screen.queryByRole("button", { name: "删除盒子" })).not.toBeInTheDocument()
   })
 
+  it("shows when each box's paid time ends", async () => {
+    const api = createApi()
+    const [base] = await api.owned()
+    if (base === undefined) throw new Error("fixture has no box")
+    const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString()
+    api.owned = vi.fn().mockResolvedValue([
+      { ...base, id: crypto.randomUUID(), host: "10.0.0.1", serviceUntil: inDays(40) },
+      { ...base, id: crypto.randomUUID(), host: "10.0.0.2", serviceUntil: inDays(3) },
+      { ...base, id: crypto.randomUUID(), host: "10.0.0.3", serviceUntil: inDays(-2) },
+      { ...base, id: crypto.randomUUID(), host: "10.0.0.4", serviceUntil: null },
+      {
+        ...base,
+        id: crypto.randomUUID(),
+        host: "10.0.0.5",
+        limited: false,
+        serviceUntil: null,
+      },
+    ])
+    renderPage(api)
+
+    expect(await screen.findByRole("columnheader", { name: "到期时间" })).toBeVisible()
+    expect(await screen.findByText("10.0.0.1")).toBeVisible()
+    const cell = (host: string) => within(screen.getByRole("row", { name: new RegExp(host) }))
+    expect(cell("10\\.0\\.0\\.1").getByText("剩 40 天")).toBeVisible()
+    expect(cell("10\\.0\\.0\\.2").getByText("剩 3 天")).toBeVisible()
+    expect(cell("10\\.0\\.0\\.3").getByText(/已到期/)).toBeVisible()
+    expect(cell("10\\.0\\.0\\.4").getByText("未开通")).toBeVisible()
+    expect(cell("10\\.0\\.0\\.5").getByText("测试期不限制")).toBeVisible()
+  })
+
   it("asks before deleting a box remark and only deletes after confirmation", async () => {
     const user = userEvent.setup()
     const api = createApi()

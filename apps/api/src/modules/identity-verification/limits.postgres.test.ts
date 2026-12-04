@@ -155,6 +155,31 @@ integration("lists eligible accounts without identity rows", async () => {
   )
   expect(result.items.every((item) => item.status === "unverified")).toBe(true)
 })
+integration(
+  "lists second-level accounts too, each with its level, and filters by level",
+  async () => {
+    // Given: a member an administrator created in this system.
+    const { service, sql } = await setup()
+    const memberId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    await sql`insert into app_user(id,email,password_hash,role,provisioned_by,parent_user_id) values (${memberId},'member@test.test','x','operator','sys',${firstUserId})`
+    // When
+    const all = await service.list(platformId, { page: 1, pageSize: 20 })
+    const secondary = await service.list(platformId, { page: 1, pageSize: 20, level: "secondary" })
+    const primary = await service.list(platformId, { page: 1, pageSize: 20, level: "primary" })
+    // Then
+    expect(Object.fromEntries(all.items.map((item) => [item.email, item.level]))).toEqual({
+      "first@test.test": "primary",
+      "member@test.test": "secondary",
+      "platform@test.test": "platform",
+      "second@test.test": "primary",
+    })
+    expect(secondary).toMatchObject({ total: 1, items: [{ userId: memberId }] })
+    expect(primary.items.map((item) => item.email).sort()).toEqual([
+      "first@test.test",
+      "second@test.test",
+    ])
+  },
+)
 integration("persists sanitized failure when cloud response is malformed", async () => {
   // Given
   const { submit, sql } = await setup({

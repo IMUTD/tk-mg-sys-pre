@@ -183,17 +183,16 @@ export const registerMemberRoutes = (
     if (hasAdministratorAuthorizationFailure(authorization)) return authorization.response
     const [items, groups] = await Promise.all([service.list(), service.listGroups()])
     const mine = new Set(authorization.principal.scope.groupIds)
-    const selfId = authorization.principal.userId
     const platform = isPlatformScope(authorization.principal.scope)
     const groupNames = new Map(groups.map((group) => [group.id, group.name]))
     return context.json({
       items: items
         .filter((item) => {
           if (isSystemAccount(item)) return false
-          // 平台方能看到所有用户，包括初始化工具建的一级用户和各客户的二级用户。
+          // 成员与权限只列二级账号；管理员（平台方、客户方、盒子管理员）在客户管理和初始化工具里管。
+          if (memberLevel(item) !== "secondary") return false
+          // 平台方能看到各客户的全部二级账号。
           if (platform) return true
-          if (item.id === selfId) return true
-          if (item.role === Role.Administrator) return false
           return item.groupIds.some((groupId) => mine.has(groupId))
         })
         .map((item) => ({

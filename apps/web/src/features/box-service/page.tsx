@@ -8,7 +8,6 @@ import {
   Select,
   Space,
   Table,
-  Tag,
   Tooltip,
   Typography,
 } from "antd"
@@ -16,8 +15,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { apiFetch } from "../../lib/api/api-fetch"
 
+import { ExpiryCell, untilText } from "./expiry-cell"
 import {
-  daysLeft,
   type ExpiryState,
   expiringDays,
   expirySortKey,
@@ -68,36 +67,6 @@ const readError = async (response: Response): Promise<string> => {
 }
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
-
-const untilText = (value: string | null): string => {
-  if (value === null) return "未开通"
-  const time = new Date(value)
-  return Number.isNaN(time.getTime()) ? "未开通" : formatTime(time)
-}
-
-const ExpiryCell = ({ row }: { readonly row: BoxRow }) => {
-  const state = expiryState(row.serviceUntil)
-  const text = untilText(row.serviceUntil)
-  return (
-    <Space size={4} wrap>
-      {state === "none" ? <Tag>未开通</Tag> : null}
-      {state === "expired" ? <Tag color="error">{text}（已到期）</Tag> : null}
-      {state === "expiring" ? (
-        <>
-          <Tag color="warning">{text}</Tag>
-          <Typography.Text type="warning">剩 {daysLeft(row.serviceUntil)} 天</Typography.Text>
-        </>
-      ) : null}
-      {state === "active" ? (
-        <>
-          <Tag color="success">{text}</Tag>
-          <Typography.Text type="secondary">剩 {daysLeft(row.serviceUntil)} 天</Typography.Text>
-        </>
-      ) : null}
-      {row.limited ? null : <Tag>测试期不限制</Tag>}
-    </Space>
-  )
-}
 
 export const BoxServicePage = () => {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -238,7 +207,7 @@ export const BoxServicePage = () => {
     <Card title="盒子使用时长">
       <Typography.Paragraph type="secondary">
         时长绑在设备 ID 上，IP
-        变化不影响。点「续费」选择时长并确认到期时间后，跳转支付宝付款。未到期时从当前到期日往后顺延，已到期则从支付成功时起算。受限的盒子未开通或已到期时不能下发新任务，已经在排队的任务会照常执行完；测试阶段只有部分盒子受限。只能给自己和下级名下的盒子购买，还没分配的盒子只有系统账号能看到。
+        变化不影响。点「续费」选择时长并确认到期时间后，跳转支付宝付款。未到期时从当前到期日往后顺延，已到期则从支付成功时起算。受限的盒子未开通或已到期时不能下发新任务，已经在排队的任务会照常执行完；测试阶段只有部分盒子受限。本页只有平台方能进入，列出所有盒子，包括还没分配的。
       </Typography.Paragraph>
       {catalog !== null && !alipayReady ? (
         <Typography.Paragraph type="warning">
@@ -299,7 +268,9 @@ export const BoxServicePage = () => {
           {
             title: "使用到期",
             dataIndex: "serviceUntil",
-            render: (_value: string | null, row: BoxRow) => <ExpiryCell row={row} />,
+            render: (_value: string | null, row: BoxRow) => (
+              <ExpiryCell limited={row.limited} serviceUntil={row.serviceUntil} />
+            ),
           },
           {
             title: "操作",

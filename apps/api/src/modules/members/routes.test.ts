@@ -364,19 +364,17 @@ describe("member routes", () => {
       return Object.fromEntries(body.items.map((item) => [item.email, item.level]))
     }
 
-    it("shows the platform every user with their level, including init-tool administrators", async () => {
+    it("shows the platform every second-level user and no administrators", async () => {
       const { app, cookieFor } = await levelApp()
       expect(await listLevels(app, await cookieFor("platform@example.com"))).toEqual({
         "elsewhere@example.com": "secondary",
-        "primary@example.com": "primary",
         "secondary@example.com": "secondary",
       })
     })
 
-    it("keeps a primary user to its own group's members", async () => {
+    it("keeps a primary user to its own group's second-level users, without itself", async () => {
       const { app, cookieFor } = await levelApp()
       expect(await listLevels(app, await cookieFor("primary@example.com"))).toEqual({
-        "primary@example.com": "primary",
         "secondary@example.com": "secondary",
       })
     })

@@ -7,6 +7,7 @@ export const listQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   q: z.string().trim().max(100).optional(),
   status: z.enum(statuses).optional(),
+  level: z.enum(["platform", "primary", "secondary"]).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
 })

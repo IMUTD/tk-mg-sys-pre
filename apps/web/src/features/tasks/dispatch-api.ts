@@ -1,4 +1,5 @@
 import { apiFetch } from "../../lib/api/api-fetch"
+import { SERVICE_EXPIRED_TEXT } from "../box-service/expired-notice"
 export type DispatchChainStep = {
   readonly api: string
   readonly params?: Readonly<Record<string, string>>
@@ -245,7 +246,7 @@ const readError = async (response: Response): Promise<string> => {
     items?: readonly { account?: string; keys?: readonly string[]; sequence?: number }[]
   } | null
   if (body?.error === "service_expired") {
-    return `这些盒子已到期，请到「盒子使用时长」页续费：${body.boxes?.join("、") ?? ""}`
+    return `${SERVICE_EXPIRED_TEXT}：${body.boxes?.join("、") ?? ""}`
   }
   if (body?.error === "dispatch_incomplete") {
     const first = body.items?.[0]

@@ -334,6 +334,7 @@ const AuthenticatedRoutes = (): ReactNode => (
         path="/merchant/invoices"
         element={guarded("/merchant/invoices", <MerchantInvoicesPage />)}
       />
+      <Route path="/customer-center" element={<Navigate replace to="/customers" />} />
       <Route path="/customers" element={guarded("/customers", <CustomerPage />)} />
       <Route path="/studio" element={<Navigate replace to="/studio/video" />} />
       <Route

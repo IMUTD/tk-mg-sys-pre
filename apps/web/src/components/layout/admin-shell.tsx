@@ -2,6 +2,7 @@ import {
   AccountBookOutlined,
   AppstoreOutlined,
   CloudServerOutlined,
+  ContactsOutlined,
   DatabaseOutlined,
   DesktopOutlined,
   FieldTimeOutlined,
@@ -53,11 +54,6 @@ type NavigationItem = {
 }
 
 const navigation: readonly NavigationItem[] = [
-  {
-    icon: <SafetyCertificateOutlined aria-hidden />,
-    label: "实名认证管理",
-    path: "/identity-verifications",
-  },
   { icon: <HomeOutlined aria-hidden />, label: "运营概览", path: "/overview" },
   {
     icon: <GiftOutlined aria-hidden />,
@@ -84,17 +80,30 @@ const navigation: readonly NavigationItem[] = [
     ],
   },
   {
+    icon: <ContactsOutlined aria-hidden />,
+    label: "客户中心",
+    path: "/customer-center",
+    children: [
+      { icon: <SolutionOutlined aria-hidden />, label: "客户管理", path: "/customers" },
+      {
+        icon: <FieldTimeOutlined aria-hidden />,
+        label: "盒子时长",
+        path: "/operations/box-service",
+      },
+      {
+        icon: <SafetyCertificateOutlined aria-hidden />,
+        label: "实名认证管理",
+        path: "/identity-verifications",
+      },
+    ],
+  },
+  {
     icon: <AppstoreOutlined aria-hidden />,
     label: "运营中心",
     path: "/operations",
     children: [
       { icon: <TabletOutlined aria-hidden />, label: "盒子管理", path: "/operations/devices" },
       { icon: <DesktopOutlined aria-hidden />, label: "云机预览", path: "/operations/previews" },
-      {
-        icon: <FieldTimeOutlined aria-hidden />,
-        label: "盒子时长",
-        path: "/operations/box-service",
-      },
       { icon: <ProfileOutlined aria-hidden />, label: "时长订单", path: "/operations/box-orders" },
       { icon: <UserOutlined aria-hidden />, label: "账号管理", path: "/operations/accounts" },
       { icon: <TeamOutlined aria-hidden />, label: "账号池", path: "/operations/account-pool" },
@@ -161,7 +170,6 @@ const navigation: readonly NavigationItem[] = [
     label: "成员与权限",
     path: "/members",
   },
-  { icon: <SolutionOutlined aria-hidden />, label: "客户管理", path: "/customers" },
 ]
 
 const canSeeItem = (item: NavigationItem, user: SessionUser): boolean => {
@@ -188,26 +196,36 @@ const flattenItems = (items: readonly NavigationItem[]): readonly NavigationItem
     item.children === undefined ? [item] : [item, ...flattenItems(item.children)],
   )
 
+const currentItem = (path: string, user: SessionUser): NavigationItem | undefined =>
+  flattenItems(visibleItems(navigation, user))
+    .filter((candidate) => path === candidate.path || path.startsWith(`${candidate.path}/`))
+    .reduce<NavigationItem | undefined>(
+      (longest, candidate) =>
+        longest === undefined || candidate.path.length > longest.path.length ? candidate : longest,
+      undefined,
+    )
+
+// 菜单默认按路径前缀选中，盒子时长（/operations/box-service）会把运营中心也标成选中；只选当前这一项。
+const selectedMenuKeys = (path: string, user: SessionUser): string[] => {
+  const item = currentItem(path, user)
+  return item === undefined || item.children !== undefined ? [] : [item.path]
+}
+
 const titleForPath = (path: string, user: SessionUser): string => {
   if (path === "/profile") return "个人资料"
-  const matches = flattenItems(visibleItems(navigation, user)).filter(
-    (candidate) => path === candidate.path || path.startsWith(`${candidate.path}/`),
-  )
-  const item = matches.reduce<NavigationItem | undefined>(
-    (longest, candidate) =>
-      longest === undefined || candidate.path.length > longest.path.length ? candidate : longest,
-    undefined,
-  )
+  const item = currentItem(path, user)
   if (item?.label === "运营中心") return "运营概览"
   if (item?.label === "工程中心") return "私有云储存"
   if (item?.label === "积分商场") return "积分记录"
   if (item?.label === "商家中心") return "账号转移"
+  if (item?.label === "客户中心") return "客户管理"
   if (item?.label === "制作中心") return "视频制作"
   if (item?.label === "资源中心") return "文本池"
   return item?.label ?? "运营概览"
 }
 
-const defaultOpenMenuPaths = ["/operations", "/engineering", "/resources"]
+// 客户中心收进了原先单独显示的客户管理和实名认证管理，默认展开以免平台方找不到。
+const defaultOpenMenuPaths = ["/customer-center", "/operations", "/engineering", "/resources"]
 
 const parentMenuPath = (path: string): string | undefined => {
   for (const item of navigation) {
@@ -321,6 +339,7 @@ export const AdminShell = ({ user }: AdminShellProps): ReactNode => {
             setOpenMenuKeys(keys.map(String))
           },
           ...(preferences.siderCollapsed ? {} : { openKeys: openMenuKeys }),
+          selectedKeys: selectedMenuKeys(location.pathname, user),
         }}
         menuHeaderRender={
           preferences.layout === "mix"

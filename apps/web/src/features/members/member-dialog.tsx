@@ -1,7 +1,7 @@
 import { Alert, Button, Form, Input, Modal, Select, Space, Switch } from "antd"
 import { type ReactNode, useEffect, useState } from "react"
 
-import { CONFIGURABLE_ROLE_OPTIONS, MEMBER_ROLE_OPTIONS } from "../../lib/pages"
+import { CONFIGURABLE_ROLE_OPTIONS } from "../../lib/pages"
 import {
   type Member,
   type MemberCreate,
@@ -187,10 +187,7 @@ export const MemberDialog = ({
           />
         </Form.Item>
         <Form.Item label="角色" name="role" rules={[{ message: "请选择角色", required: true }]}>
-          <Select
-            aria-label="角色"
-            options={[...(isCreate ? CONFIGURABLE_ROLE_OPTIONS : MEMBER_ROLE_OPTIONS)]}
-          />
+          <Select aria-label="角色" options={[...CONFIGURABLE_ROLE_OPTIONS]} />
         </Form.Item>
         {isCreate ? null : (
           <Form.Item label="启用成员" name="enabled" valuePropName="checked">
