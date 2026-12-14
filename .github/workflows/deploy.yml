@@ -132,6 +132,8 @@ jobs:
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/tk-mg-sys' }}
           DEPLOY_WEB_PORT: ${{ vars.DEPLOY_WEB_PORT || '8080' }}
+          DEPLOY_AUTH_COOKIE_SECURE: ${{ vars.DEPLOY_AUTH_COOKIE_SECURE || 'true' }}
+          DEPLOY_WEB_BIND_ADDRESS: ${{ vars.DEPLOY_WEB_BIND_ADDRESS || '' }}
           ADMIN_EMAIL: ${{ vars.ADMIN_EMAIL || 'admin@example.internal' }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -142,6 +144,8 @@ jobs:
           [[ "$DEPLOY_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]]
           [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]] && ((10#$DEPLOY_PORT >= 1 && 10#$DEPLOY_PORT <= 65535))
           [[ "$DEPLOY_WEB_PORT" =~ ^[0-9]{1,5}$ ]] && ((10#$DEPLOY_WEB_PORT >= 1 && 10#$DEPLOY_WEB_PORT <= 65535))
+          [[ "$DEPLOY_AUTH_COOKIE_SECURE" = true || "$DEPLOY_AUTH_COOKIE_SECURE" = false ]]
+          [[ -z "$DEPLOY_WEB_BIND_ADDRESS" || "$DEPLOY_WEB_BIND_ADDRESS" =~ ^[0-9a-fA-F.:]+$ ]]
           [[ "$DEPLOY_PATH" =~ ^/[a-zA-Z0-9/_-]+$ && "$DEPLOY_PATH" != / ]]
           [[ "$ADMIN_EMAIL" =~ ^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$ ]]
           [[ -n "$DEPLOY_SSH_KEY" && -n "$DEPLOY_KNOWN_HOSTS" ]]
@@ -167,7 +171,7 @@ jobs:
             docker login ghcr.io --username '$GHCR_USER' --password-stdin
             tar -xzf $release/release.tar.gz -C $release
             if [ ! -f $DEPLOY_PATH/shared/.env ]; then
-              WEB_PORT=$DEPLOY_WEB_PORT bash $release/infra/setup-deploy-env.sh $DEPLOY_PATH '$ADMIN_EMAIL'
+              WEB_PORT=$DEPLOY_WEB_PORT AUTH_COOKIE_SECURE=$DEPLOY_AUTH_COOKIE_SECURE WEB_BIND_ADDRESS='$DEPLOY_WEB_BIND_ADDRESS' bash $release/infra/setup-deploy-env.sh $DEPLOY_PATH '$ADMIN_EMAIL'
             fi
             export IMAGE_TAG=sha-$COMMIT_SHA
             echo 'Downloading release images (up to 20 minutes; running services stay online)...'
@@ -175,4 +179,8 @@ jobs:
             echo 'Images downloaded; starting the 12-minute activation window...'
             timeout --signal=TERM --kill-after=30s 12m bash $release/infra/deploy.sh $DEPLOY_PATH sha-$COMMIT_SHA --preloaded
           "
-          echo "Deployed sha-$COMMIT_SHA. Open http://$DEPLOY_HOST:$DEPLOY_WEB_PORT/login" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$DEPLOY_AUTH_COOKIE_SECURE" = true ]]; then
+            echo "Deployed sha-$COMMIT_SHA. Open https://$DEPLOY_HOST/login" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Deployed sha-$COMMIT_SHA. Open http://$DEPLOY_HOST:$DEPLOY_WEB_PORT/login" >> "$GITHUB_STEP_SUMMARY"
+          fi

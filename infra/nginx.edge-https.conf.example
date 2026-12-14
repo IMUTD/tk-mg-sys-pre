@@ -1,0 +1,79 @@
+# Production edge HTTPS reverse proxy template (host Nginx in front of web container on 127.0.0.1:8080).
+# Copy to /etc/nginx/sites-available/tk-mg-sys.conf, replace example.com and certificate paths, then reload Nginx.
+# Ensure /opt/tk-mg-sys/shared/.env sets:
+#   WEB_BIND_ADDRESS=127.0.0.1
+#   WEB_PORT=8080
+#   AUTH_COOKIE_SECURE=true
+# If using Aliyun SLB / ALB / Caddy instead of host Nginx, apply the same TLS, X-Forwarded-Proto,
+# and per-path body size limits (3m for identity upload & /agent/, 6m for invoice PDF upload).
+
+server {
+  listen 80;
+  listen [::]:80;
+  server_name example.com;
+  return 301 https://$host$request_uri;
+}
+
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  http2 on;
+  server_name example.com;
+
+  ssl_certificate /etc/letsencrypt/live/example.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  ssl_session_timeout 1d;
+  ssl_session_cache shared:TKMG_TLS:10m;
+  ssl_session_tickets off;
+
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-Frame-Options "SAMEORIGIN" always;
+
+  # Default body limit stays 1m; widen only the documented upload routes below.
+  client_max_body_size 1m;
+
+  location = /api/identity-verification/attempts {
+    client_max_body_size 3m;
+    proxy_request_buffering off;
+    proxy_read_timeout 60s;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    add_header Cache-Control "no-store" always;
+    proxy_pass http://127.0.0.1:8080;
+  }
+
+  # 发票 PDF 最大 5MB，前置反代放宽到 6MB 并关闭请求缓冲。
+  location ~ ^/api/merchant/invoices/[^/]+/issue$ {
+    client_max_body_size 6m;
+    proxy_request_buffering off;
+    proxy_read_timeout 60s;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_pass http://127.0.0.1:8080;
+  }
+
+  location /agent/ {
+    client_max_body_size 3m;
+    proxy_read_timeout 60s;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_pass http://127.0.0.1:8080;
+  }
+
+  location / {
+    proxy_read_timeout 60s;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_pass http://127.0.0.1:8080;
+  }
+}

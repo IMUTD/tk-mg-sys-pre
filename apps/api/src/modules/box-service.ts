@@ -1,7 +1,7 @@
 import { createHash, createPrivateKey, createSign, createVerify, randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
 
-import type { Hono } from "hono"
+import type { Context, Hono } from "hono"
 import type { Sql } from "postgres"
 import { z } from "zod"
 
@@ -65,8 +65,8 @@ type Viewer = {
 const viewerFromRequest = async (sql: Sql, request: Request): Promise<Viewer | null> => {
   const userId = await userFromRequest(sql, request)
   if (userId === null) return null
-  const rows = await sql<{ is_platform: boolean }[]>`
-    select is_platform
+  const rows = await sql<{ is_platform: boolean; role: string }[]>`
+    select is_platform, role
     from app_user
     where id = ${userId}::uuid
       and enabled
@@ -76,8 +76,28 @@ const viewerFromRequest = async (sql: Sql, request: Request): Promise<Viewer | n
   return {
     id: userId,
     // The platform is marked explicitly (migration 0081), not inferred from who created it.
-    platformAdmin: row.is_platform,
+    platformAdmin: row.is_platform && row.role === "administrator",
   }
+}
+
+const requirePlatformViewer = async (
+  sql: Sql,
+  auditRepository: AuditRepository,
+  context: Context,
+): Promise<Viewer | Response> => {
+  const viewer = await viewerFromRequest(sql, context.req.raw)
+  if (viewer === null) return context.json({ error: "未登录" }, 401)
+  if (!viewer.platformAdmin) {
+    await audit(auditRepository, {
+      action: "box_service.access",
+      actorId: viewer.id,
+      metadata: { method: context.req.method },
+      outcome: AuditOutcome.Denied,
+      target: context.req.path,
+    })
+    return context.json({ error: "只有平台方可以访问盒子时长" }, 403)
+  }
+  return viewer
 }
 
 const moneyText = (value: string | number): string => {
@@ -264,54 +284,19 @@ const verifyParams = (params: Record<string, string>, publicKey: string): boolea
   }
 }
 
-const descendants = (db: Sql, userId: string) => db`
-  with recursive down as (
-    select id from app_user where parent_user_id = ${userId}::uuid and enabled
-    union all
-    select a.id from app_user a
-    join down on a.parent_user_id = down.id
-    where a.enabled
-  )
-  select id from down
-`
+// Box service management is platform-only; all boxes with an external ID are visible.
+const visibleBox = (db: Sql) => db`d.external_id is not null and d.external_id <> ''`
 
-// Boxes assigned to the viewer, their sub-accounts, or someone sharing a group with them.
-// Unassigned boxes belong to nobody yet, so only the platform account sees them.
-const visibleBox = (db: Sql, viewer: Viewer) =>
-  viewer.platformAdmin
-    ? db`d.external_id is not null and d.external_id <> ''`
-    : db`
-  d.external_id is not null
-  and d.external_id <> ''
-  and (
-    d.assignee_user_id = ${viewer.id}::uuid
-    or d.assignee_user_id in (${descendants(db, viewer.id)})
-    or exists (
-      select 1
-      from user_group mine
-      join user_group theirs on theirs.group_id = mine.group_id
-      where mine.user_id = ${viewer.id}::uuid
-        and theirs.user_id = d.assignee_user_id
-    )
-  )
-`
-
-const canSeeBox = async (sql: Sql, viewer: Viewer, externalId: string): Promise<boolean> => {
+const canSeeBox = async (sql: Sql, externalId: string): Promise<boolean> => {
   const rows = await sql<{ id: string }[]>`
     select d.id::text as id
     from device d
     where d.external_id = ${externalId}
-      and ${visibleBox(sql, viewer)}
+      and ${visibleBox(sql)}
     limit 1
   `
   return rows.length > 0
 }
-
-// Administrators see what their sub-accounts bought; the platform account sees everything.
-const orderScope = (db: Sql, viewer: Viewer, buyer: ReturnType<Sql>) =>
-  viewer.platformAdmin
-    ? db``
-    : db`and (${buyer} = ${viewer.id}::uuid or ${buyer} in (${descendants(db, viewer.id)}))`
 
 // The page confirms the payment from the order number in the return address, so it must be
 // there whether the address is configured or derived from the page's own origin.
@@ -624,8 +609,8 @@ export const registerBoxService = (
   }
 
   app.get("/api/box-service", async (context) => {
-    const viewer = await viewerFromRequest(sql, context.req.raw)
-    if (viewer === null) return context.json({ error: "未登录" }, 401)
+    const viewer = await requirePlatformViewer(sql, auditRepository, context)
+    if (viewer instanceof Response) return viewer
     const boxes = await sql<
       {
         external_id: string
@@ -636,7 +621,7 @@ export const registerBoxService = (
     >`
       select d.external_id, d.name, d.host, d.service_until
       from device d
-      where ${visibleBox(sql, viewer)}
+      where ${visibleBox(sql)}
       order by d.name
     `
     return context.json({
@@ -658,13 +643,13 @@ export const registerBoxService = (
   })
 
   app.post("/api/box-service/orders", async (context) => {
-    const viewer = await viewerFromRequest(sql, context.req.raw)
-    if (viewer === null) return context.json({ error: "未登录" }, 401)
+    const viewer = await requirePlatformViewer(sql, auditRepository, context)
+    if (viewer instanceof Response) return viewer
     const config = alipayConfig()
     if (config === null) return context.json({ error: "未配置支付宝" }, 503)
     const parsed = orderBody.safeParse(await context.req.json().catch(() => null))
     if (!parsed.success) return context.json({ error: "请选择盒子和时长" }, 400)
-    const visible = await canSeeBox(sql, viewer, parsed.data.externalId)
+    const visible = await canSeeBox(sql, parsed.data.externalId)
     if (!visible) return context.json({ error: "没有这台盒子" }, 404)
     const amount = priceOf(parsed.data.months)
     const outTradeNo = `bs${Date.now().toString(36)}${randomBytes(4).toString("hex")}`
@@ -714,8 +699,8 @@ export const registerBoxService = (
   })
 
   app.get("/api/box-service/orders", async (context) => {
-    const viewer = await viewerFromRequest(sql, context.req.raw)
-    if (viewer === null) return context.json({ error: "未登录" }, 401)
+    const viewer = await requirePlatformViewer(sql, auditRepository, context)
+    if (viewer instanceof Response) return viewer
     const status = context.req.query("status") ?? ""
     if (
       status !== "" &&
@@ -730,7 +715,6 @@ export const registerBoxService = (
     if ("error" in query) return context.json({ error: query.error }, 400)
     const { from, page, pageSize, q, toExclusive } = query
     const like = likePattern(q)
-    const scope = () => orderScope(sql, viewer, sql`o.buyer_user_id`)
     const statusFilter = status === "" ? sql`` : sql`and o.status = ${status}`
     const fromFilter = from === null ? sql`` : sql`and o.created_at >= ${from}`
     const toFilter = toExclusive === null ? sql`` : sql`and o.created_at < ${toExclusive}`
@@ -743,11 +727,8 @@ export const registerBoxService = (
             or o.external_id ilike ${like} escape '\\'
             or coalesce(d.host, '') ilike ${like} escape '\\'
             or coalesce(d.name, '') ilike ${like} escape '\\'
-            ${
-              viewer.platformAdmin
-                ? sql`or u.email ilike ${like} escape '\\' or coalesce(u.display_name, '') ilike ${like} escape '\\'`
-                : sql``
-            }
+            or u.email ilike ${like} escape '\\'
+            or coalesce(u.display_name, '') ilike ${like} escape '\\'
           )`
     const summaryRows = await sql<
       {
@@ -766,8 +747,6 @@ export const registerBoxService = (
           as refunded_amount,
         count(*) filter (where o.status = 'refunded')::int as refunded_count
       from box_service_order o
-      where true
-        ${scope()}
     `
     const totalRows = await sql<{ total: number }[]>`
       select count(*)::int as total
@@ -775,7 +754,6 @@ export const registerBoxService = (
       left join device d on d.external_id = o.external_id
       join app_user u on u.id = o.buyer_user_id
       where true
-        ${scope()}
         ${statusFilter}
         ${fromFilter}
         ${toFilter}
@@ -820,7 +798,6 @@ export const registerBoxService = (
       left join device d on d.external_id = o.external_id
       join app_user u on u.id = o.buyer_user_id
       where true
-        ${scope()}
         ${statusFilter}
         ${fromFilter}
         ${toFilter}
@@ -834,6 +811,8 @@ export const registerBoxService = (
       orders: rows.map((row) => ({
         alipayTradeNo: row.alipay_trade_no,
         amount: moneyText(row.amount),
+        buyerEmail: row.buyer_email,
+        buyerName: row.buyer_name,
         createdAt: row.created_at.toISOString(),
         deviceMissing: row.device_missing,
         externalId: row.external_id,
@@ -845,11 +824,10 @@ export const registerBoxService = (
         refundReason: row.refund_reason,
         refundedAt: row.refunded_at?.toISOString() ?? null,
         status: row.status,
-        ...(viewer.platformAdmin ? { buyerEmail: row.buyer_email, buyerName: row.buyer_name } : {}),
       })),
       page,
       pageSize,
-      scope: viewer.platformAdmin ? "all" : "own",
+      scope: "all",
       summary: {
         paidAmount: moneyText(summary?.paid_amount ?? "0"),
         paidCount: summary?.paid_count ?? 0,
@@ -862,15 +840,14 @@ export const registerBoxService = (
   })
 
   app.post("/api/box-service/orders/reconcile", async (context) => {
-    const viewer = await viewerFromRequest(sql, context.req.raw)
-    if (viewer === null) return context.json({ error: "未登录" }, 401)
+    const viewer = await requirePlatformViewer(sql, auditRepository, context)
+    if (viewer instanceof Response) return viewer
     const parsed = reconcileBody.safeParse(await context.req.json().catch(() => null))
     if (!parsed.success) return context.json({ error: "无效订单" }, 400)
     const owned = await sql<{ status: string }[]>`
       select status
       from box_service_order
       where out_trade_no = ${parsed.data.outTradeNo}
-        ${orderScope(sql, viewer, sql`buyer_user_id`)}
     `
     const local = owned[0]
     if (local === undefined) return context.json({ error: "没有这张订单" }, 404)
@@ -903,9 +880,8 @@ export const registerBoxService = (
   })
 
   app.post("/api/box-service/orders/:outTradeNo/refund", async (context) => {
-    const viewer = await viewerFromRequest(sql, context.req.raw)
-    if (viewer === null) return context.json({ error: "未登录" }, 401)
-    if (!viewer.platformAdmin) return context.json({ error: "只有系统账号能退款" }, 403)
+    const viewer = await requirePlatformViewer(sql, auditRepository, context)
+    if (viewer instanceof Response) return viewer
     if (alipayConfig() === null) return context.json({ error: "未配置支付宝" }, 503)
     const parsed = refundBody.safeParse(await context.req.json().catch(() => null))
     if (!parsed.success) return context.json({ error: "请填写退款原因" }, 400)
@@ -948,10 +924,9 @@ export const registerBoxService = (
   })
 
   // Fee records are written by init-tool into box_fee; this side only reads them.
-  // They are charged per box, so they belong to whoever the box is assigned to now.
   app.get("/api/box-service/fees", async (context) => {
-    const viewer = await viewerFromRequest(sql, context.req.raw)
-    if (viewer === null) return context.json({ error: "未登录" }, 401)
+    const viewer = await requirePlatformViewer(sql, auditRepository, context)
+    if (viewer instanceof Response) return viewer
     const query = listQuery((key) => context.req.query(key))
     if ("error" in query) return context.json({ error: query.error }, 400)
     const { from, page, pageSize, q, toExclusive } = query
@@ -960,7 +935,7 @@ export const registerBoxService = (
       fees: [],
       page,
       pageSize,
-      scope: viewer.platformAdmin ? "all" : "own",
+      scope: "all",
       summary: { amount: "0.00", count: 0 },
       total: 0,
     }
@@ -969,12 +944,6 @@ export const registerBoxService = (
     `
     if (table[0]?.present !== true) return context.json(empty)
     const like = likePattern(q)
-    const scope = viewer.platformAdmin
-      ? sql``
-      : sql`and (
-          d.assignee_user_id = ${viewer.id}::uuid
-          or d.assignee_user_id in (${descendants(sql, viewer.id)})
-        )`
     const fromFilter = from === null ? sql`` : sql`and f.created_at >= ${from}`
     const toFilter = toExclusive === null ? sql`` : sql`and f.created_at < ${toExclusive}`
     const keyword =
@@ -985,19 +954,14 @@ export const registerBoxService = (
             or f.note ilike ${like} escape '\\'
             or coalesce(d.host, '') ilike ${like} escape '\\'
             or coalesce(d.name, '') ilike ${like} escape '\\'
-            ${
-              viewer.platformAdmin
-                ? sql`or coalesce(u.email, '') ilike ${like} escape '\\'
-                    or coalesce(u.display_name, '') ilike ${like} escape '\\'`
-                : sql``
-            }
+            or coalesce(u.email, '') ilike ${like} escape '\\'
+            or coalesce(u.display_name, '') ilike ${like} escape '\\'
           )`
     const filtered = () => sql`
       from box_fee f
       left join device d on d.external_id = f.box_id
       left join app_user u on u.id = d.assignee_user_id
       where true
-        ${scope}
         ${fromFilter}
         ${toFilter}
         ${keyword}
@@ -1045,7 +1009,8 @@ export const registerBoxService = (
         id: row.id,
         name: row.name,
         note: row.note,
-        ...(viewer.platformAdmin ? { ownerEmail: row.owner_email, ownerName: row.owner_name } : {}),
+        ownerEmail: row.owner_email,
+        ownerName: row.owner_name,
       })),
       summary: {
         amount: moneyText(totals[0]?.amount ?? "0"),

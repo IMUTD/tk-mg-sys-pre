@@ -4,7 +4,7 @@ import type { Hono } from "hono"
 import postgres, { type Sql, type TransactionSql } from "postgres"
 import { z } from "zod"
 
-import { canDeletePage, canViewPage } from "../lib/authorization"
+import { canDeletePage, canViewPage, isPlatformScope } from "../lib/authorization"
 import type { SecretCipher } from "../lib/crypto"
 import { PageKey } from "../lib/pages"
 import {
@@ -1247,13 +1247,19 @@ export const registerBoxLink = (
       /(?:^|;\s*)tk_mg_session=([^;]+)/.exec(context.req.header("cookie") ?? "")?.[1] ?? ""
     const principal = await authService.session(cookie)
     if (principal === null) return context.json({ error: "authentication_required" }, 401)
+    const boxServicePath = path === "/api/box-service" || path.startsWith("/api/box-service/")
     const view = pages.some((page) => canViewPage(principal.scope, page))
     const remove =
       context.req.method !== "DELETE" || pages.some((page) => canDeletePage(principal.scope, page))
     const catalogDelete =
       context.req.method === "DELETE" &&
       (path.startsWith("/api/box-remarks/") || path.startsWith("/api/box-groups/"))
-    if (!view || !remove || (catalogDelete && principal.scope.role !== "administrator")) {
+    if (
+      !view ||
+      !remove ||
+      (boxServicePath && !isPlatformScope(principal.scope)) ||
+      (catalogDelete && principal.scope.role !== "administrator")
+    ) {
       await writeAuditEvent(auditRepository, {
         action: "box.access",
         actorId: principal.userId,

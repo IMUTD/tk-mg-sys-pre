@@ -14,7 +14,19 @@ if bash "$script_dir/setup-deploy-env.sh" "$root" admin@example.com 2>/dev/null;
 fi
 cmp "$test_root/original.env" "$root/shared/.env"
 [[ $(sed -n 's/^SECRET_ENCRYPTION_KEY=//p' "$root/shared/.env" | tr -d '\n' | wc -c) -eq 32 ]]
+[[ $(sed -n 's/^AUTH_COOKIE_SECURE=//p' "$root/shared/.env") = true ]]
+[[ $(sed -n 's/^WEB_BIND_ADDRESS=//p' "$root/shared/.env") = 127.0.0.1 ]]
 ! grep -q 'ADMIN_BOOTSTRAP_PASSWORD=' "$test_root/setup.log"
+http_root="$test_root/http-deployment"
+AUTH_COOKIE_SECURE=false bash "$script_dir/setup-deploy-env.sh" "$http_root" admin@example.com > /dev/null
+[[ $(sed -n 's/^AUTH_COOKIE_SECURE=//p' "$http_root/shared/.env") = false ]]
+[[ $(sed -n 's/^WEB_BIND_ADDRESS=//p' "$http_root/shared/.env") = 0.0.0.0 ]]
+if AUTH_COOKIE_SECURE=maybe bash "$script_dir/setup-deploy-env.sh" "$test_root/bad-cookie" admin@example.com 2>/dev/null; then
+  echo "Setup accepted invalid AUTH_COOKIE_SECURE" >&2; exit 1
+fi
+if WEB_BIND_ADDRESS='bad host' bash "$script_dir/setup-deploy-env.sh" "$test_root/bad-bind" admin@example.com 2>/dev/null; then
+  echo "Setup accepted invalid WEB_BIND_ADDRESS" >&2; exit 1
+fi
 IMAGE_TAG="$tag_one" docker compose --env-file "$root/shared/.env" -f "$script_dir/compose.prod.yml" --profile bootstrap config --format json > "$test_root/compose.json"
 bun -e '
   const c = await Bun.file(process.argv[1]).json();
@@ -83,8 +95,17 @@ bun -e '
   }
   if (JSON.stringify(c.services.worker.command) !== JSON.stringify(["bun", "apps/worker/src/main.ts"])) throw new Error("Shared worker image must start the worker entry point");
   if (c.services.initialize.depends_on.api) throw new Error("Initialization waits for API readiness");
-  if (c.services.api.environment.AUTH_COOKIE_SECURE !== "false") throw new Error("HTTP cookies not configured");
-' "$test_root/compose.json" "$script_dir/../.github/workflows/deploy.yml" "$tag_one" "$script_dir/../.github/workflows/ci.yml" "$test_root/workflow.sh"
+  if (c.services.api.environment.AUTH_COOKIE_SECURE !== "true") throw new Error("HTTPS cookies must be enabled by default");
+  const nginx = await Bun.file(process.argv[6]).text();
+  assert(nginx.includes("map $http_x_forwarded_proto $forwarded_proto"), "Container Nginx must preserve valid X-Forwarded-Proto from external TLS proxies");
+  assert(!nginx.includes("X-Forwarded-Proto $scheme;"), "Container Nginx must not overwrite X-Forwarded-Proto with plain HTTP scheme");
+  assert(!nginx.includes("Host $host;"), "Container Nginx must preserve Host including port via $http_host");
+  assert(nginx.includes("client_max_body_size 3m;") && nginx.includes("client_max_body_size 6m;"), "Container Nginx must retain 3m identity/agent and 6m invoice upload limits");
+  const edgeNginx = await Bun.file(process.argv[7]).text();
+  assert(edgeNginx.includes("Strict-Transport-Security"), "Edge HTTPS Nginx template must include HSTS");
+  assert(edgeNginx.includes("X-Forwarded-Proto $scheme;"), "Edge HTTPS Nginx template must overwrite X-Forwarded-Proto at the TLS boundary");
+  assert(edgeNginx.includes("client_max_body_size 3m;") && edgeNginx.includes("client_max_body_size 6m;"), "Edge HTTPS Nginx template must include 3m and 6m upload limits");
+' "$test_root/compose.json" "$script_dir/../.github/workflows/deploy.yml" "$tag_one" "$script_dir/../.github/workflows/ci.yml" "$test_root/workflow.sh" "$script_dir/nginx.conf" "$script_dir/nginx.edge-https.conf.example"
 
 mkdir "$test_root/bin"
 export DEPLOY_TEST_LOG="$test_root/docker.log"
@@ -196,7 +217,7 @@ EOF
 chmod 700 "$test_root/bin/"*
 export DEPLOY_TEST_SOURCE="$script_dir/.."
 export DEPLOY_HOST=test.invalid DEPLOY_USER=deploy DEPLOY_PORT=22 DEPLOY_PATH="$root"
-export DEPLOY_WEB_PORT=8080 ADMIN_EMAIL=admin@example.com GHCR_USER=test GHCR_TOKEN=test-only
+export DEPLOY_WEB_PORT=8080 DEPLOY_AUTH_COOKIE_SECURE=true DEPLOY_WEB_BIND_ADDRESS="" ADMIN_EMAIL=admin@example.com GHCR_USER=test GHCR_TOKEN=test-only
 export DEPLOY_SSH_KEY=test-only DEPLOY_KNOWN_HOSTS=test-only
 export RUNNER_TEMP="$test_root" GITHUB_STEP_SUMMARY="$test_root/summary"
 export COMMIT_SHA=${tag_one#sha-}
