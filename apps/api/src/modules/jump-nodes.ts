@@ -118,7 +118,12 @@ export const jumpWriteSideReady = (
 export const jumpWriteBack = (
   count: unknown,
   parameters: Readonly<Record<string, string>> | null | undefined,
-): { readonly field: JumpWriteField; readonly hit: boolean; readonly label: string; readonly value: string } | null => {
+): {
+  readonly field: JumpWriteField
+  readonly hit: boolean
+  readonly label: string
+  readonly value: string
+} | null => {
   const found = jumpFoundCount(count)
   if (found === null) return null
   const hit = found > 0

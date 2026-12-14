@@ -4,8 +4,20 @@ import type { Hono } from "hono"
 import type { Sql } from "postgres"
 import { serviceActive } from "./box-service-limit"
 import { administratorFor } from "./business-labels"
-import { backupPhone, directoryOk, fileCategory, isBucket, phoneQuery, splitRelative } from "./share-path"
-import { boxDirForNasBucket, dirNameOk, nasDeleteKeyOk, storageCardItems } from "./storage/nas-place"
+import {
+  backupPhone,
+  directoryOk,
+  fileCategory,
+  isBucket,
+  phoneQuery,
+  splitRelative,
+} from "./share-path"
+import {
+  boxDirForNasBucket,
+  dirNameOk,
+  nasDeleteKeyOk,
+  storageCardItems,
+} from "./storage/nas-place"
 
 const unassignedGroup = "00000000-0000-4000-8000-000000000001"
 const fileBuckets = "share,video,mbp"
@@ -56,7 +68,10 @@ const agentDevice = async (sql: Sql, token: string, boxId: string): Promise<Agen
   return rows[0] ?? null
 }
 
-const backupStamp = (name: string, mtime: Date | null): { phoneName: string; savedAt: Date | null } => {
+const backupStamp = (
+  name: string,
+  mtime: Date | null,
+): { phoneName: string; savedAt: Date | null } => {
   const parsed = backupPhone(name)
   const savedAt = mtime !== null && !Number.isNaN(mtime.getTime()) ? mtime : parsed.namedAt
   return { phoneName: parsed.phoneName, savedAt }
@@ -77,7 +92,11 @@ const sameAssignee = async (sql: Sql, left: string, right: string): Promise<bool
   return rows.length === 2 && rows[0]?.assignee != null && rows[0].assignee === rows[1]?.assignee
 }
 
-const nasCardBucket = async (sql: Sql, administratorId: string, nasId: string): Promise<string | null> => {
+const nasCardBucket = async (
+  sql: Sql,
+  administratorId: string,
+  nasId: string,
+): Promise<string | null> => {
   const rows = await sql<{ value: unknown }[]>`
     select value from storage_setting where key = ${`private-cloud:${administratorId}`}
   `
@@ -238,7 +257,10 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
     if (user === null) return context.json({ error: "authentication_required" }, 401)
     const administratorId = await administratorFor(sql, user)
     if (administratorId === null) return context.json({ error: "not_found" }, 404)
-    const request = (await context.req.json().catch(() => null)) as { deviceIds?: unknown; scope?: unknown } | null
+    const request = (await context.req.json().catch(() => null)) as {
+      deviceIds?: unknown
+      scope?: unknown
+    } | null
     const buckets = scanBuckets(request?.scope)
     if (buckets === null) return context.json({ error: "invalid_payload" }, 400)
     const requestedIds = request?.deviceIds
@@ -513,7 +535,9 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
         id: file.id,
         mtime: file.mtime,
         name: file.name,
-        path: file.path.startsWith(`${administratorId}/`) ? file.path.slice(administratorId.length + 1) : file.path,
+        path: file.path.startsWith(`${administratorId}/`)
+          ? file.path.slice(administratorId.length + 1)
+          : file.path,
         sha256: file.sha256,
         size: Number(file.size),
       })),
@@ -636,10 +660,13 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
     if (user === null) return context.json({ error: "authentication_required" }, 401)
     const administratorId = await administratorFor(sql, user)
     const nasId = context.req.query("nasId") ?? ""
-    if (administratorId === null || !/^[0-9a-f-]{36}$/i.test(nasId)) return context.json({ items: [] })
+    if (administratorId === null || !/^[0-9a-f-]{36}$/i.test(nasId))
+      return context.json({ items: [] })
     const owned = await nasCardBucket(sql, administratorId, nasId)
     if (owned === null) return context.json({ message: "NAS未配置" }, 404)
-    const rows = await sql<{ key: string; modified: Date | null; name: string; sha256: string; size: string }[]>`
+    const rows = await sql<
+      { key: string; modified: Date | null; name: string; sha256: string; size: string }[]
+    >`
       select nas_key as key, seen_at as modified, name, sha256, size_bytes::text as size
       from box_share_entry
       where place = 'nas' and nas_id = ${nasId}::uuid and assignee_user_id = ${administratorId}::uuid
@@ -708,9 +735,11 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
     if (user === null) return context.json({ error: "authentication_required" }, 401)
     const administratorId = await administratorFor(sql, user)
     const nasId = context.req.query("nasId") ?? ""
-    if (administratorId === null || !/^[0-9a-f-]{36}$/i.test(nasId)) return context.json({ error: "invalid_payload" }, 400)
+    if (administratorId === null || !/^[0-9a-f-]{36}$/i.test(nasId))
+      return context.json({ error: "invalid_payload" }, 400)
     const cardBucket = await nasCardBucket(sql, administratorId, nasId)
-    if (boxDirForNasBucket(cardBucket ?? "") === null) return context.json({ message: "NAS未配置" }, 404)
+    if (boxDirForNasBucket(cardBucket ?? "") === null)
+      return context.json({ message: "NAS未配置" }, 404)
     const category = context.req.query("category") ?? ""
     if (category === "image" || category === "video") {
       const expected = category === "image" ? "pictures" : "videos"
@@ -750,20 +779,40 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
     const user = await userFromRequest(sql, context.req.raw)
     if (user === null) return context.json({ error: "authentication_required" }, 401)
     const administratorId = await administratorFor(sql, user)
-    const body = (await context.req.json().catch(() => null)) as { directory?: string; fileIds?: string[]; nasId?: string } | null
+    const body = (await context.req.json().catch(() => null)) as {
+      directory?: string
+      fileIds?: string[]
+      nasId?: string
+    } | null
     const directory = (body?.directory ?? "").trim()
     const fileIds = body?.fileIds ?? []
     const nasId = body?.nasId ?? ""
-    if (administratorId === null || !dirNameOk(directory) || fileIds.length === 0 || fileIds.length > 200 || !/^[0-9a-f-]{36}$/i.test(nasId)) {
+    if (
+      administratorId === null ||
+      !dirNameOk(directory) ||
+      fileIds.length === 0 ||
+      fileIds.length > 200 ||
+      !/^[0-9a-f-]{36}$/i.test(nasId)
+    ) {
       return context.json({ error: "invalid_payload", message: "目录名无效" }, 400)
     }
-    if (!fileIds.every((id) => /^[0-9a-f-]{36}$/i.test(id))) return context.json({ error: "invalid_payload" }, 400)
+    if (!fileIds.every((id) => /^[0-9a-f-]{36}$/i.test(id)))
+      return context.json({ error: "invalid_payload" }, 400)
     const cardBucket = await nasCardBucket(sql, administratorId, nasId)
     const mapped = boxDirForNasBucket(cardBucket ?? "")
     if (mapped === null) return context.json({ message: "NAS未配置" }, 404)
     const backupCard = mapped.bucket === "backup"
     const rows = await sql<
-      { bucket: string; deviceId: string; groupId: string; id: string; name: string; path: string; sha256: string; size: string }[]
+      {
+        bucket: string
+        deviceId: string
+        groupId: string
+        id: string
+        name: string
+        path: string
+        sha256: string
+        size: string
+      }[]
     >`
       select e.id::text as id, e.bucket, e.device_id as "deviceId", d.group_id as "groupId", e.name,
         e.relative_path as path, e.sha256, e.size_bytes::text as size
@@ -843,21 +892,30 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
     if (administratorId === null || fileIds.length === 0 || fileIds.length > 200) {
       return context.json({ error: "invalid_payload" }, 400)
     }
-    if (!fileIds.every((id) => /^[0-9a-f-]{36}$/i.test(id))) return context.json({ error: "invalid_payload" }, 400)
+    if (!fileIds.every((id) => /^[0-9a-f-]{36}$/i.test(id)))
+      return context.json({ error: "invalid_payload" }, 400)
     const rows = await sql<{ id: string; nasId: string; nasKey: string }[]>`
       select e.id::text as id, e.nas_id::text as "nasId", e.nas_key as "nasKey"
       from box_share_entry e
       where e.id = any(${fileIds}::uuid[]) and e.kind = 'file' and e.place = 'nas'
         and e.assignee_user_id = ${administratorId}::uuid
     `
-    if (rows.length !== fileIds.length || rows.some((row) => typeof row.nasKey !== "string" || !nasDeleteKeyOk(row.nasKey))) {
+    if (
+      rows.length !== fileIds.length ||
+      rows.some((row) => typeof row.nasKey !== "string" || !nasDeleteKeyOk(row.nasKey))
+    ) {
       return context.json({ error: "not_found" }, 404)
     }
     const buckets = new Map<string, string | null>()
     for (const row of rows) {
-      if (!buckets.has(row.nasId)) buckets.set(row.nasId, await nasCardBucket(sql, administratorId, row.nasId))
+      if (!buckets.has(row.nasId))
+        buckets.set(row.nasId, await nasCardBucket(sql, administratorId, row.nasId))
     }
-    if ([...buckets.values()].some((bucket) => bucket !== "pictures" && bucket !== "videos" && bucket !== "backup")) {
+    if (
+      [...buckets.values()].some(
+        (bucket) => bucket !== "pictures" && bucket !== "videos" && bucket !== "backup",
+      )
+    ) {
       return context.json({ error: "not_found" }, 404)
     }
     const online = await sql<{ deviceId: string; groupId: string }[]>`
@@ -911,7 +969,12 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
         and e.assignee_user_id = ${administratorId}::uuid
     `
     const row = rows[0]
-    if (row === undefined || row.nasKey !== `${row.name}/` || row.name === administratorId || !dirNameOk(row.name)) {
+    if (
+      row === undefined ||
+      row.nasKey !== `${row.name}/` ||
+      row.name === administratorId ||
+      !dirNameOk(row.name)
+    ) {
       return context.json({ error: "not_found" }, 404)
     }
     const bucket = await nasCardBucket(sql, administratorId, row.nasId)
@@ -1139,7 +1202,8 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       const size = Number(move.size ?? 0)
       if ((sha !== "" && !/^[0-9a-f]{64}$/.test(sha)) || !Number.isFinite(size) || size < 0)
         return context.json({ error: "invalid_payload" }, 400)
-      const identity = bucket === "backup" ? backupStamp(to.name, null) : { phoneName: "", savedAt: null }
+      const identity =
+        bucket === "backup" ? backupStamp(to.name, null) : { phoneName: "", savedAt: null }
       const dest = await sql<{ assignee: string | null }[]>`
         select assignee_user_id::text as assignee from device
         where id = ${toDeviceId}::uuid and enabled and not assignment_pending
@@ -1195,18 +1259,25 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       backupName?: string
       boxId?: string
     } | null
-    const device = await agentDevice(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentDevice(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     if (device === null) return context.body(null, 401)
     const phone = phoneQuery(body?.backupName ?? "")
-    if (phone === null) return context.json({ error: "invalid_backup_name", message: "云机名无效" }, 400)
-    const rows = await sql<{
-      deviceId: string
-      host: string
-      phoneName: string
-      relativePath: string
-      sha256: string
-      sizeBytes: string
-    }[]>`
+    if (phone === null)
+      return context.json({ error: "invalid_backup_name", message: "云机名无效" }, 400)
+    const rows = await sql<
+      {
+        deviceId: string
+        host: string
+        phoneName: string
+        relativePath: string
+        sha256: string
+        sizeBytes: string
+      }[]
+    >`
       select e.device_id::text as "deviceId", d.host, e.phone_name as "phoneName",
         e.relative_path as "relativePath", e.sha256, e.size_bytes::text as "sizeBytes"
       from box_share_entry e
@@ -1223,7 +1294,8 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       limit 1
     `
     const row = rows[0]
-    if (row === undefined) return context.json({ error: "backup_not_found", message: "没有这个备份" }, 404)
+    if (row === undefined)
+      return context.json({ error: "backup_not_found", message: "没有这个备份" }, 404)
     return context.json({
       deviceId: row.deviceId,
       host: row.host,
@@ -1240,17 +1312,24 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       backupName?: string
       boxId?: string
     } | null
-    const device = await agentDevice(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentDevice(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     if (device === null) return context.body(null, 401)
     const phone = phoneQuery(body?.backupName ?? "")
-    if (phone === null) return context.json({ error: "invalid_backup_name", message: "云机名无效" }, 400)
-    const rows = await sql<{
-      deviceId: string
-      host: string
-      relativePath: string
-      savedAt: Date
-      sha256: string
-    }[]>`
+    if (phone === null)
+      return context.json({ error: "invalid_backup_name", message: "云机名无效" }, 400)
+    const rows = await sql<
+      {
+        deviceId: string
+        host: string
+        relativePath: string
+        savedAt: Date
+        sha256: string
+      }[]
+    >`
       select e.device_id::text as "deviceId", d.host, e.relative_path as "relativePath",
         e.saved_at as "savedAt", e.sha256
       from box_share_entry e
@@ -1266,7 +1345,8 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
         d.host, e.relative_path
     `
     const keep = rows[0]
-    if (keep === undefined) return context.json({ error: "backup_not_found", message: "没有这个备份" }, 404)
+    if (keep === undefined)
+      return context.json({ error: "backup_not_found", message: "没有这个备份" }, 404)
     const extras = rows.slice(1).reverse()
     return context.json({ extras, keep, phoneName: phone })
   })
@@ -1278,7 +1358,11 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       relativePath?: string
       sha256?: string
     } | null
-    const device = await agentDevice(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentDevice(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     if (device === null) return context.body(null, 401)
     const fromDeviceId = body?.deviceId ?? ""
     const relativePath = body?.relativePath ?? ""
@@ -1305,25 +1389,38 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       sha256?: string
       sizeBytes?: number
     } | null
-    const device = await agentDevice(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentDevice(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     if (device === null) return context.body(null, 401)
     const fromDeviceId = body?.fromDeviceId ?? ""
     const relativePath = body?.relativePath ?? ""
     const sha = (body?.sha256 ?? "").toLowerCase()
     const size = Number(body?.sizeBytes ?? 0)
     const parsed = splitRelative(relativePath)
-    if (!/^[0-9a-f-]{36}$/i.test(fromDeviceId) || parsed === null || (sha !== "" && !/^[0-9a-f]{64}$/.test(sha)) || !Number.isFinite(size) || size < 0) {
+    if (
+      !/^[0-9a-f-]{36}$/i.test(fromDeviceId) ||
+      parsed === null ||
+      (sha !== "" && !/^[0-9a-f]{64}$/.test(sha)) ||
+      !Number.isFinite(size) ||
+      size < 0
+    ) {
       return context.json({ error: "invalid_payload", message: "备份已变化" }, 400)
     }
     if (!(await sameAssignee(sql, device.deviceId, fromDeviceId))) {
       return context.json({ error: "not_found", message: "没有这个备份" }, 404)
     }
-    const source = await sql<{ id: string; phoneName: string; savedAt: Date | null; sha256: string }[]>`
+    const source = await sql<
+      { id: string; phoneName: string; savedAt: Date | null; sha256: string }[]
+    >`
       select id::text as id, phone_name as "phoneName", saved_at as "savedAt", sha256 from box_share_entry
       where device_id = ${fromDeviceId}::uuid and bucket = 'backup' and relative_path = ${relativePath} and name = ${parsed.name}
     `
     const kept = source[0]
-    if (kept === undefined) return context.json({ error: "backup_moved", message: "备份已变化" }, 409)
+    if (kept === undefined)
+      return context.json({ error: "backup_moved", message: "备份已变化" }, 409)
     const scanId = await latestScan(sql, device.deviceId)
     await sql.begin(async (tx) => {
       await tx`
@@ -1357,7 +1454,11 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       kind?: string
       nasId?: string
     } | null
-    const device = await agentDevice(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentDevice(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     if (device === null) return context.body(null, 401)
     const kind = body?.kind === "video" ? "video" : body?.kind === "image" ? "image" : ""
     const entryId = body?.entryId ?? ""
@@ -1365,24 +1466,32 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
     const missing = kind === "video" ? "没有这个视频" : "没有这张图片"
     const wrong = kind === "video" ? "这不是视频" : "这不是图片"
     if (kind === "" || !/^[0-9a-f-]{36}$/i.test(entryId)) {
-      return context.json({ error: "invalid_entry_id", message: invalid === "视频ID无效" && kind === "" ? "图片ID无效" : invalid }, 400)
+      return context.json(
+        {
+          error: "invalid_entry_id",
+          message: invalid === "视频ID无效" && kind === "" ? "图片ID无效" : invalid,
+        },
+        400,
+      )
     }
-    const rows = await sql<{
-      assigneeUserId: string | null
-      boxOnline: boolean
-      bucket: string
-      category: string
-      deviceId: string
-      host: string
-      name: string
-      nasId: string | null
-      nasKey: string
-      place: string
-      relativePath: string
-      sha256: string
-      sizeBytes: string
-      useCount: number
-    }[]>`
+    const rows = await sql<
+      {
+        assigneeUserId: string | null
+        boxOnline: boolean
+        bucket: string
+        category: string
+        deviceId: string
+        host: string
+        name: string
+        nasId: string | null
+        nasKey: string
+        place: string
+        relativePath: string
+        sha256: string
+        sizeBytes: string
+        useCount: number
+      }[]
+    >`
       select e.device_id::text as "deviceId", d.host, e.bucket, e.relative_path as "relativePath",
         e.name, e.category, e.sha256, e.size_bytes::text as "sizeBytes", e.use_count as "useCount",
         e.assignee_user_id::text as "assigneeUserId", e.box_online as "boxOnline", e.place,
@@ -1397,7 +1506,11 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       select assignee_user_id::text as "assigneeUserId" from device where id = ${device.deviceId}::uuid
     `
     const taskAssignee = mine[0]?.assigneeUserId ?? null
-    if (row.assigneeUserId === null || taskAssignee === null || row.assigneeUserId !== taskAssignee) {
+    if (
+      row.assigneeUserId === null ||
+      taskAssignee === null ||
+      row.assigneeUserId !== taskAssignee
+    ) {
       return context.json({ error: "entry_not_found", message: missing }, 404)
     }
     const requestedNas = body?.nasId ?? ""
@@ -1408,7 +1521,10 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       return context.json({ error: "source_offline", message: "源盒子没有响应" }, 502)
     }
     if (row.category !== kind) return context.json({ error: "entry_kind", message: wrong }, 409)
-    const nasBucket = row.place === "nas" && row.nasId !== null ? await nasCardBucket(sql, taskAssignee, row.nasId) : ""
+    const nasBucket =
+      row.place === "nas" && row.nasId !== null
+        ? await nasCardBucket(sql, taskAssignee, row.nasId)
+        : ""
     return context.json({
       bucket: row.bucket,
       deviceId: row.deviceId,
@@ -1431,7 +1547,11 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       deleteAfter?: number
       entryId?: string
     } | null
-    const device = await agentDevice(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentDevice(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     if (device === null) return context.body(null, 401)
     const entryId = body?.entryId ?? ""
     const after = Number(body?.deleteAfter ?? 0)
@@ -1451,13 +1571,21 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
       returning use_count as "useCount"
     `
     const row = rows[0]
-    if (row === undefined) return context.json({ error: "entry_not_found", message: "没有这张图片" }, 404)
+    if (row === undefined)
+      return context.json({ error: "entry_not_found", message: "没有这张图片" }, 404)
     return context.json({ remove: row.useCount >= after, useCount: row.useCount })
   })
 
   app.post("/agent/media-removed", async (context) => {
-    const body = (await context.req.json().catch(() => null)) as { boxId?: string; entryId?: string } | null
-    const device = await agentDevice(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const body = (await context.req.json().catch(() => null)) as {
+      boxId?: string
+      entryId?: string
+    } | null
+    const device = await agentDevice(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     if (device === null) return context.body(null, 401)
     const entryId = body?.entryId ?? ""
     if (!/^[0-9a-f-]{36}$/i.test(entryId)) return context.json({ error: "invalid_entry_id" }, 400)

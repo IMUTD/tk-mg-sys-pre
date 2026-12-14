@@ -1,5 +1,5 @@
 import type { Hono } from "hono"
-import type { Sql } from "postgres"
+import type { Sql, TransactionSql } from "postgres"
 
 import { administratorFor } from "./business-labels"
 
@@ -136,7 +136,7 @@ const chainsReady = async (
 }
 
 const replaceItems = async (
-  sql: Sql,
+  sql: Sql | TransactionSql,
   taskChainId: string,
   stages: readonly StageInput[],
 ): Promise<void> => {
@@ -177,7 +177,8 @@ export const registerTaskChains = (
     if (user === null) return context.json({ error: "authentication_required" }, 401)
     const administratorId = await administratorFor(sql, user)
     const groupId = administratorId === null ? null : await sharedGroup(sql, user, administratorId)
-    if (administratorId === null || groupId === null) return context.json({ error: "not_found" }, 404)
+    if (administratorId === null || groupId === null)
+      return context.json({ error: "not_found" }, 404)
     const body = (await context.req.json().catch(() => null)) as {
       name?: unknown
       stages?: unknown

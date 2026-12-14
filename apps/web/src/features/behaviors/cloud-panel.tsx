@@ -1,7 +1,7 @@
 import { Button, Card, Form, Select, Tag } from "antd"
 import {
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
   useEffect,
   useRef,
   useState,
@@ -85,6 +85,7 @@ const MapLayer = ({
       style={{ height: frame.h, left: frame.x, top: frame.y, width: frame.w }}
       viewBox={`0 0 ${frame.dw} ${frame.dh}`}
     >
+      <title>云机节点映射</title>
       {marks.map((mark) => (
         <g key={`${mark.index}-${mark.left}-${mark.top}-${mark.right}-${mark.bottom}`}>
           <rect
@@ -244,10 +245,7 @@ export const CloudPanel = ({
   }
 
   return (
-    <aside
-      className="behaviors-cloud"
-      style={narrow ? { width: "100%" } : { width: panelWidth }}
-    >
+    <aside className="behaviors-cloud" style={narrow ? { width: "100%" } : { width: panelWidth }}>
       <Card size="small" title="测试云机">
         <Form layout="vertical" size="small">
           <Form.Item label="盒子">
@@ -305,43 +303,43 @@ export const CloudPanel = ({
                 </>
               ) : (
                 <div className="cloud-frame">
-                <img
-                  alt={`${selected.name} 画面`}
-                  draggable={false}
-                  onPointerDown={(event) => {
-                    const point = readPoint(event)
-                    if (point === null) return
-                    dragStart.current = point
-                    event.currentTarget.setPointerCapture(event.pointerId)
-                  }}
-                  onPointerMove={(event) => {
-                    const point = readPoint(event)
-                    setCoord(
-                      point === null
-                        ? "移到画面内查看云机坐标"
-                        : `云机 ${point.x}, ${point.y} / ${point.w}×${point.h}`,
-                    )
-                  }}
-                  onPointerUp={(event) => {
-                    const point = readPoint(event)
-                    const start = dragStart.current
-                    dragStart.current = null
-                    if (point === null || start === null) return
-                    setCoord(`云机 ${point.x}, ${point.y} / ${point.w}×${point.h}`)
-                    onGesture(start, point)
-                  }}
-                  ref={(node) => {
-                    imageRef.current = node
-                    setImageNode((current) => (current === node ? current : node))
-                  }}
-                  src={preview}
-                />
-                <MapLayer
-                  image={imageNode}
-                  marks={marks}
-                  slotHeight={selected.height}
-                  slotWidth={selected.width}
-                />
+                  <img
+                    alt={`${selected.name} 画面`}
+                    draggable={false}
+                    onPointerDown={(event) => {
+                      const point = readPoint(event)
+                      if (point === null) return
+                      dragStart.current = point
+                      event.currentTarget.setPointerCapture(event.pointerId)
+                    }}
+                    onPointerMove={(event) => {
+                      const point = readPoint(event)
+                      setCoord(
+                        point === null
+                          ? "移到画面内查看云机坐标"
+                          : `云机 ${point.x}, ${point.y} / ${point.w}×${point.h}`,
+                      )
+                    }}
+                    onPointerUp={(event) => {
+                      const point = readPoint(event)
+                      const start = dragStart.current
+                      dragStart.current = null
+                      if (point === null || start === null) return
+                      setCoord(`云机 ${point.x}, ${point.y} / ${point.w}×${point.h}`)
+                      onGesture(start, point)
+                    }}
+                    ref={(node) => {
+                      imageRef.current = node
+                      setImageNode((current) => (current === node ? current : node))
+                    }}
+                    src={preview}
+                  />
+                  <MapLayer
+                    image={imageNode}
+                    marks={marks}
+                    slotHeight={selected.height}
+                    slotWidth={selected.width}
+                  />
                 </div>
               )}
             </div>

@@ -25,7 +25,11 @@ describe("mail code", () => {
       { clientId: "client-1", email: "a@outlook.com", refreshToken: "pasted-token" },
       { ...emptyAccount, token: "account-token" },
     )
-    expect(got).toEqual({ clientId: "client-1", email: "a@outlook.com", refreshToken: "pasted-token" })
+    expect(got).toEqual({
+      clientId: "client-1",
+      email: "a@outlook.com",
+      refreshToken: "pasted-token",
+    })
   })
 
   it("uses the account for an external field that is constrained to the account", () => {
@@ -37,7 +41,11 @@ describe("mail code", () => {
     }
     const got = resolveMailLogin(
       { clientId: "external", email: "external", refreshToken: "external" },
-      { clientId: "account.ms_client_id", email: "account.email", refreshToken: "account.ms_token" },
+      {
+        clientId: "account.ms_client_id",
+        email: "account.email",
+        refreshToken: "account.ms_token",
+      },
       { clientId: "typed-client", email: "typed@b.c", refreshToken: "typed-token" },
       account,
     )
@@ -62,7 +70,12 @@ describe("mail code", () => {
         { clientId: "internal", email: "internal", refreshToken: "external" },
         { clientId: "literal", email: "literal", refreshToken: "" },
         { clientId: "client-1", email: "a@outlook.com", refreshToken: "typed-token" },
-        { ...emptyAccount, clientId: "account-client", email: "a@outlook.com", token: "account-token" },
+        {
+          ...emptyAccount,
+          clientId: "account-client",
+          email: "a@outlook.com",
+          token: "account-token",
+        },
       ),
     ).toBeNull()
   })
@@ -82,10 +95,14 @@ describe("mail code", () => {
   })
 
   it("keeps a single TikTok code and drops two codes", async () => {
-    expect(await extractTikTokCode(rawMail("Your code is 123456"), "user@outlook.com")).toBe("123456")
+    expect(await extractTikTokCode(rawMail("Your code is 123456"), "user@outlook.com")).toBe(
+      "123456",
+    )
     expect(await extractTikTokCode(rawMail("codes 123456 and 654321"), "user@outlook.com")).toBe(
       "multi",
     )
-    expect(await extractTikTokCode(rawMail("Your code is 123456"), "other@outlook.com")).toBe("skip")
+    expect(await extractTikTokCode(rawMail("Your code is 123456"), "other@outlook.com")).toBe(
+      "skip",
+    )
   })
 })

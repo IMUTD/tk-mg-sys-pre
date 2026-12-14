@@ -42,7 +42,10 @@ export const nasAddress = (endpoint: string, loginUrl: string): string => {
 
 export const boxDirForNasBucket = (
   bucket: string,
-): { readonly bucket: "backup" | "share" | "video"; readonly category: "image" | "other" | "video" } | null => {
+): {
+  readonly bucket: "backup" | "share" | "video"
+  readonly category: "image" | "other" | "video"
+} | null => {
   if (bucket === "pictures") return { bucket: "share", category: "image" }
   if (bucket === "videos") return { bucket: "video", category: "video" }
   if (bucket === "backup") return { bucket: "backup", category: "other" }
@@ -59,10 +62,16 @@ export const nasTransferAction = (
   return "drop"
 }
 
-export const nasCommitShaOk = (place: string, kind: NasKind, _storedSha: string, _sha256: string): boolean =>
-  place === "box" || (place === "nas" && kind === "backup")
+export const nasCommitShaOk = (
+  place: string,
+  kind: NasKind,
+  _storedSha: string,
+  _sha256: string,
+): boolean => place === "box" || (place === "nas" && kind === "backup")
 
-export const storageCardItems = (raw: unknown): readonly { readonly bucket: string; readonly id: string }[] => {
+export const storageCardItems = (
+  raw: unknown,
+): readonly { readonly bucket: string; readonly id: string }[] => {
   let parsed = raw
   if (typeof parsed === "string") {
     try {
@@ -75,7 +84,8 @@ export const storageCardItems = (raw: unknown): readonly { readonly bucket: stri
   const items = parsed["items"]
   if (!Array.isArray(items)) return []
   return items.flatMap((entry) => {
-    if (typeof entry !== "object" || entry === null || !("id" in entry) || !("bucket" in entry)) return []
+    if (typeof entry !== "object" || entry === null || !("id" in entry) || !("bucket" in entry))
+      return []
     const id = entry["id"]
     const bucket = entry["bucket"]
     return typeof id === "string" && typeof bucket === "string" ? [{ bucket, id }] : []

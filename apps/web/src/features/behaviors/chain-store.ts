@@ -63,7 +63,9 @@ const toChain = (row: ChainPayload): BehaviorChain => ({
       id: index,
       params: {
         ...step.params,
-        ...(step.api === "ClickJumpNodes" && scopes.clickChance === "external" ? { clickChance: "" } : {}),
+        ...(step.api === "ClickJumpNodes" && scopes["clickChance"] === "external"
+          ? { clickChance: "" }
+          : {}),
       },
       remark: typeof step.remark === "string" ? step.remark : "",
       scopes,
@@ -104,7 +106,11 @@ export const loadChains = async (): Promise<void> => {
 
 const readSaveError = async (response: Response): Promise<Error> => {
   const body = (await response.json().catch(() => null)) as { error?: string } | null
-  if (body?.error === "chain_name_taken" || body?.error === "备注过长" || body?.error === "备注无效") {
+  if (
+    body?.error === "chain_name_taken" ||
+    body?.error === "备注过长" ||
+    body?.error === "备注无效"
+  ) {
     return new Error(body.error)
   }
   return new Error("save_failed")

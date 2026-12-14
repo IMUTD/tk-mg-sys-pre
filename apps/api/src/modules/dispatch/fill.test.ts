@@ -88,7 +88,7 @@ describe("dispatch fill", () => {
       },
       context({ chance: "8" }),
     )
-    expect(internal.parameters.clickChance).toBe("100")
+    expect(internal.parameters["clickChance"]).toBe("100")
   })
 
   it("requires one chance for each external click jump and rejects extras", () => {

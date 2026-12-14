@@ -25,9 +25,13 @@ type Access = {
 }
 
 const encodeRfc3986 = (value: string): string =>
-  encodeURIComponent(value).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+  encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
 
-const hmac = (key: Buffer, value: string): Buffer => createHmac("sha256", key).update(value, "utf8").digest()
+const hmac = (key: Buffer, value: string): Buffer =>
+  createHmac("sha256", key).update(value, "utf8").digest()
 
 const signingKey = (secret: string, day: string): Buffer => {
   const date = hmac(Buffer.from(`AWS4${secret}`, "utf8"), day)
@@ -67,7 +71,9 @@ export const parseListObjects = (
     ]
   })
   const truncated = xml.match(/<IsTruncated>([^<]*)<\/IsTruncated>/)?.[1] === "true"
-  const nextToken = decodeXml(xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1] ?? "")
+  const nextToken = decodeXml(
+    xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1] ?? "",
+  )
   return { items, nextToken: truncated && nextToken.length > 0 ? nextToken : null }
 }
 
@@ -92,7 +98,10 @@ const signedGet = async (
   const canonical = `GET\n${canonicalUri}\n${canonicalQuery}\n${canonicalHeaders}\n${signedHeaders}\n${emptyHash}`
   const scope = `${day}/us-east-1/s3/aws4_request`
   const signature = createHmac("sha256", signingKey(secret, day))
-    .update(`AWS4-HMAC-SHA256\n${amz}\n${scope}\n${createHash("sha256").update(canonical, "utf8").digest("hex")}`, "utf8")
+    .update(
+      `AWS4-HMAC-SHA256\n${amz}\n${scope}\n${createHash("sha256").update(canonical, "utf8").digest("hex")}`,
+      "utf8",
+    )
     .digest("hex")
   const target = `${url.origin}${canonicalUri}${canonicalQuery.length === 0 ? "" : `?${canonicalQuery}`}`
   let response: Response

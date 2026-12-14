@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { Resolver, lookup } from "node:dns/promises"
+import { lookup, Resolver } from "node:dns/promises"
 import { setTimeout as sleep } from "node:timers/promises"
 
 import type { Hono } from "hono"
@@ -111,7 +111,11 @@ export const extractTikTokCode = async (
     value === undefined ? [] : Array.isArray(value) ? value : [value],
   )
   if (mail.from?.value.length !== 1 || !isTikTok(mail.from.value[0]?.address)) return "skip"
-  if (!to.some((item) => item.value.some((address) => address.address?.toLowerCase() === recipient.toLowerCase())))
+  if (
+    !to.some((item) =>
+      item.value.some((address) => address.address?.toLowerCase() === recipient.toLowerCase()),
+    )
+  )
     return "skip"
   const html = typeof mail.html === "string" ? mail.html : ""
   const body =
@@ -135,11 +139,7 @@ export const extractTikTokCode = async (
   return codes.values().next().value ?? "skip"
 }
 
-const roundLine = (
-  round: number,
-  parts: readonly string[],
-  code: string,
-): string => {
+const roundLine = (round: number, parts: readonly string[], code: string): string => {
   const head = `获取验证码第 ${round} 次，${parts.join("，")}`
   return code.length > 0 ? `${head}，取到验证码 ${code}` : head
 }
@@ -286,7 +286,11 @@ const pollCode = async (
         for (const uid of list) {
           const key = `${folder}\0${mailbox.uidValidity}\0${uid}`
           if (seen.has(key)) continue
-          const full = await client.fetchOne(String(uid), { internalDate: true, source: true }, { uid: true })
+          const full = await client.fetchOne(
+            String(uid),
+            { internalDate: true, source: true },
+            { uid: true },
+          )
           if (full === false || full.source === undefined) continue
           seen.add(key)
           if (!(full.internalDate instanceof Date) || full.internalDate.getTime() < cutoff) {
@@ -337,7 +341,12 @@ type MailEvent = {
 
 const sourceValue = (
   source: string,
-  account: { readonly clientId: string; readonly email: string; readonly identifier: string; readonly token: string },
+  account: {
+    readonly clientId: string
+    readonly email: string
+    readonly identifier: string
+    readonly token: string
+  },
 ): string => {
   switch (source) {
     case "account.email":
@@ -365,7 +374,12 @@ export const resolveMailLogin = (
   scopes: Record<string, unknown>,
   sources: Record<string, unknown>,
   literals: Record<string, unknown>,
-  account: { readonly clientId: string; readonly email: string; readonly identifier: string; readonly token: string },
+  account: {
+    readonly clientId: string
+    readonly email: string
+    readonly identifier: string
+    readonly token: string
+  },
 ): { readonly clientId: string; readonly email: string; readonly refreshToken: string } | null => {
   const readField = (key: "clientId" | "email" | "refreshToken", sourceKey: string): string => {
     if (scopes[key] !== "external") return textOf(literals[key])
@@ -383,7 +397,11 @@ export const resolveMailLogin = (
 const mailFromTaskParameters = (
   parameters: unknown,
   sequence?: number,
-): { readonly literals: Record<string, unknown>; readonly scopes: Record<string, unknown>; readonly sources: Record<string, unknown> } | null => {
+): {
+  readonly literals: Record<string, unknown>
+  readonly scopes: Record<string, unknown>
+  readonly sources: Record<string, unknown>
+} | null => {
   if (!Array.isArray(parameters)) return null
   const rows = parameters.map((item) => record(item))
   const indexed = sequence === undefined ? undefined : rows[sequence]
@@ -399,7 +417,10 @@ const mailFromTaskParameters = (
   }
 }
 
-const mailNeedsAccount = (scopes: Record<string, unknown>, sources: Record<string, unknown>): boolean =>
+const mailNeedsAccount = (
+  scopes: Record<string, unknown>,
+  sources: Record<string, unknown>,
+): boolean =>
   (["clientId", "email", "refreshToken"] as const).some(
     (key) => scopes[key] === "external" && accountConstrained(sources[key]),
   )
@@ -410,12 +431,17 @@ const loadMailLogin = async (
   token: string,
   taskId: string,
 ): Promise<
-  | { accountId: string | null; clientId: string; createdAt: Date; email: string; groupId: string; refreshToken: string }
+  | {
+      accountId: string | null
+      clientId: string
+      createdAt: Date
+      email: string
+      groupId: string
+      refreshToken: string
+    }
   | { error: Phrase }
 > => {
-  const rows = await sql<
-    { accountId: string | null; createdAt: Date; groupId: string }[]
-  >`
+  const rows = await sql<{ accountId: string | null; createdAt: Date; groupId: string }[]>`
     select t.group_id::text as "groupId", t.account_id::text as "accountId", t.created_at as "createdAt"
     from execution_task t
     join device_agent a on a.device_id = t.device_id
@@ -448,7 +474,9 @@ const loadMailLogin = async (
   const step = steps[0]
   const hasDispatch = step?.dispatchParameters != null && step.scopes != null
   const carried = mailFromTaskParameters(step?.taskParameters)
-  const scopes = hasDispatch ? (record(step?.scopes) ?? {}) : (carried?.scopes ?? { ...internalScopes })
+  const scopes = hasDispatch
+    ? (record(step?.scopes) ?? {})
+    : (carried?.scopes ?? { ...internalScopes })
   const sources = hasDispatch ? (record(step?.sources) ?? {}) : (carried?.sources ?? {})
   const literals = hasDispatch
     ? (record(step?.dispatchParameters) ?? {})
@@ -484,7 +512,12 @@ const loadMailLogin = async (
   }
   const resolved = resolveMailLogin(scopes, sources, literals, account)
   if (resolved === null) return { error: phrases.tokenMissing }
-  return { accountId: task.accountId, createdAt: task.createdAt, groupId: task.groupId, ...resolved }
+  return {
+    accountId: task.accountId,
+    createdAt: task.createdAt,
+    groupId: task.groupId,
+    ...resolved,
+  }
 }
 
 export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | undefined) => {
@@ -493,7 +526,8 @@ export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | und
     const body = record(await context.req.json().catch(() => null))
     const taskId = textOf(body?.["taskId"])
     const stepId = textOf(body?.["stepId"])
-    if (token === "" || !isUuid(taskId) || !isUuid(stepId)) return context.json({ error: phrases.invalid }, 401)
+    if (token === "" || !isUuid(taskId) || !isUuid(stepId))
+      return context.json({ error: phrases.invalid }, 401)
     if (cipher === undefined) return context.json({ error: phrases.invalid }, 500)
     const rows = await sql<
       {
@@ -536,7 +570,11 @@ export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | und
       }
       const clock = parseMailClock(body)
       if (clock === null) {
-        await write({ error: phrases.invalid, event: "error", text: `获取验证码失败：${phrases.invalid}` })
+        await write({
+          error: phrases.invalid,
+          event: "error",
+          text: `获取验证码失败：${phrases.invalid}`,
+        })
         return
       }
       const saved = await sql<{ code: string }[]>`
@@ -575,7 +613,9 @@ export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | und
         where s.id = ${stepId}::uuid and s.task_id = ${taskId}::uuid
       `
       const carried = mailFromTaskParameters(stepRows[0]?.taskParameters, task.sequence)
-      const scopes = hasDispatch ? (record(step?.scopes) ?? {}) : (carried?.scopes ?? { ...internalScopes })
+      const scopes = hasDispatch
+        ? (record(step?.scopes) ?? {})
+        : (carried?.scopes ?? { ...internalScopes })
       const sources = hasDispatch ? (record(step?.sources) ?? {}) : (carried?.sources ?? {})
       const literals = hasDispatch
         ? (record(step?.parameters) ?? {})
@@ -663,7 +703,8 @@ export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | und
         await write({ code, event: "ok", text: `获取验证码成功，验证码 ${code}` })
       } catch (error) {
         const phrase = error instanceof MailFailure ? error.phrase : phrases.folder
-        if (!(error instanceof MailFailure)) console.error("mail code failed", error instanceof Error ? error.name : "unknown")
+        if (!(error instanceof MailFailure))
+          console.error("mail code failed", error instanceof Error ? error.name : "unknown")
         await fail(phrase, rowId)
       }
     })
@@ -676,7 +717,8 @@ export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | und
     if (token === "" || !isUuid(taskId)) return context.json({ error: phrases.invalid }, 401)
     if (cipher === undefined) return context.json({ error: phrases.invalid }, 500)
     const login = await loadMailLogin(sql, cipher, token, taskId)
-    if ("error" in login) return context.json({ error: login.error }, login.error === phrases.invalid ? 404 : 400)
+    if ("error" in login)
+      return context.json({ error: login.error }, login.error === phrases.invalid ? 404 : 400)
     return context.json({
       clientId: login.clientId,
       createdAt: login.createdAt.toISOString(),
@@ -690,7 +732,8 @@ export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | und
     const body = record(await context.req.json().catch(() => null))
     const taskId = textOf(body?.["taskId"])
     const stepId = textOf(body?.["stepId"])
-    if (token === "" || !isUuid(taskId) || !isUuid(stepId)) return context.json({ error: phrases.invalid }, 401)
+    if (token === "" || !isUuid(taskId) || !isUuid(stepId))
+      return context.json({ error: phrases.invalid }, 401)
     const timeout = readInt(body?.["timeout"], 1, 1800) ?? 120
     const interval = readInt(body?.["interval"], 1, 60) ?? 5
     const lookbackRaw = readInt(body?.["lookback"], 0, 7200) ?? 30

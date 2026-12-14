@@ -2,7 +2,14 @@ import { Button, Card, Form, Input, Select, Space } from "antd"
 import { type MutableRefObject, type ReactNode, useEffect, useState } from "react"
 
 import { useAuth } from "../auth/auth-provider"
-import { apiByCode, createStep, groupedSkillOptions, paramLabel, type SkillSpec, skillCatalog } from "./rpa-api"
+import {
+  apiByCode,
+  createStep,
+  groupedSkillOptions,
+  paramLabel,
+  type SkillSpec,
+  skillCatalog,
+} from "./rpa-api"
 import { applyScreenToParams, type DevicePoint } from "./screen-map"
 
 type LabRecord = {
@@ -306,28 +313,36 @@ export const ApiLab = ({ applyScreen, onEnqueue, pending, skills }: ApiLabProps)
             {spec === undefined
               ? null
               : spec.params.map((key) => {
-              const swipeRepeat = spec.code !== "SwipeNode" ? "" : params["repeatMode"] === "random" ? "random" : "fixed"
-              if (swipeRepeat === "fixed" && (key === "repeatMin" || key === "repeatMax")) return null
-              if (swipeRepeat === "random" && key === "repeatCount") return null
-              return (
-                <Form.Item key={key} label={paramLabel(spec, key)}>
-                  {spec.code === "SwipeNode" && key === "repeatMode" ? (
-                    <Select
-                      aria-label="次数"
-                      onChange={(value) => setParams((current) => ({ ...current, [key]: value }))}
-                      options={[
-                        { label: "固定次数", value: "fixed" },
-                        { label: "随机次数", value: "random" },
-                      ]}
-                      value={swipeRepeat}
-                      virtual={false}
-                    />
-                  ) : (
-                    fieldControl(key)
-                  )}
-                </Form.Item>
-              )
-            })}
+                  const swipeRepeat =
+                    spec.code !== "SwipeNode"
+                      ? ""
+                      : params["repeatMode"] === "random"
+                        ? "random"
+                        : "fixed"
+                  if (swipeRepeat === "fixed" && (key === "repeatMin" || key === "repeatMax"))
+                    return null
+                  if (swipeRepeat === "random" && key === "repeatCount") return null
+                  return (
+                    <Form.Item key={key} label={paramLabel(spec, key)}>
+                      {spec.code === "SwipeNode" && key === "repeatMode" ? (
+                        <Select
+                          aria-label="次数"
+                          onChange={(value) =>
+                            setParams((current) => ({ ...current, [key]: value }))
+                          }
+                          options={[
+                            { label: "固定次数", value: "fixed" },
+                            { label: "随机次数", value: "random" },
+                          ]}
+                          value={swipeRepeat}
+                          virtual={false}
+                        />
+                      ) : (
+                        fieldControl(key)
+                      )}
+                    </Form.Item>
+                  )
+                })}
           </Form>
           <Space>
             <Button

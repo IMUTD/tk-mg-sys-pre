@@ -39,6 +39,7 @@ it("queries every row with bounded two-row batches and no accelerator use", asyn
       rows,
       { ...defaultIpLookupOptions, useTurbo: true },
       onResult,
+      2,
       pause,
     ),
   ).toEqual({ succeeded: 5, failed: 0, requestFailures: 0 })
@@ -60,6 +61,7 @@ it("continues after request and lookup failures without inventing stored results
       rows,
       defaultIpLookupOptions,
       onResult,
+      2,
       async () => undefined,
     ),
   ).toEqual({ succeeded: 1, failed: 2, requestFailures: 1 })

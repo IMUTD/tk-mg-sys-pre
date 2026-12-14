@@ -1,5 +1,5 @@
 import { App, Button, Card, Form, Input, Modal, Select } from "antd"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useState } from "react"
 
 import { useChains } from "./chain-store"
 import { type ChainStep, stepText } from "./rpa-api"
@@ -42,7 +42,11 @@ const stageSummary = (steps: readonly TaskChainStep[]): string => {
   return steps.length === 1 ? text : `${text} · 等 ${steps.length} 步`
 }
 
-const saveTaskChain = async (name: string, rows: readonly DraftRow[], id?: string): Promise<void> => {
+const saveTaskChain = async (
+  name: string,
+  rows: readonly DraftRow[],
+  id?: string,
+): Promise<void> => {
   const response = await fetch(id === undefined ? "/api/task-chains" : `/api/task-chains/${id}`, {
     body: JSON.stringify({ name, stages: rows.map((row) => ({ chainId: row.chainId })) }),
     credentials: "same-origin",
@@ -52,7 +56,10 @@ const saveTaskChain = async (name: string, rows: readonly DraftRow[], id?: strin
   if (!response.ok) throw new Error(await readError(response))
 }
 
-export const TaskChainList = ({ canDelete, canWrite }: {
+export const TaskChainList = ({
+  canDelete,
+  canWrite,
+}: {
   readonly canDelete?: boolean
   readonly canWrite: boolean
 }): ReactNode => {
@@ -64,17 +71,17 @@ export const TaskChainList = ({ canDelete, canWrite }: {
   const [rows, setRows] = useState<DraftRow[]>([])
   const [pick, setPick] = useState<string | null>(null)
 
-  const refresh = (): void => {
+  const refresh = useCallback((): void => {
     void loadTaskChains()
       .then(setItems)
       .catch((error: unknown) => {
         message.error(error instanceof Error ? error.message : "保存失败")
       })
-  }
+  }, [message])
 
   useEffect(() => {
     refresh()
-  }, [])
+  }, [refresh])
 
   const open = (item: TaskChain | "new"): void => {
     setEditing(item === "new" ? "new" : item)
@@ -82,7 +89,10 @@ export const TaskChainList = ({ canDelete, canWrite }: {
     setRows(
       item === "new"
         ? []
-        : item.stages.map((stage) => ({ chainId: stage.chainId, key: `${stage.position}-${stage.chainId}` })),
+        : item.stages.map((stage) => ({
+            chainId: stage.chainId,
+            key: `${stage.position}-${stage.chainId}`,
+          })),
     )
     setPick(null)
   }
@@ -183,12 +193,18 @@ export const TaskChainList = ({ canDelete, canWrite }: {
               <p>{item.stages.map((stage) => stage.chainName).join(" → ")}</p>
               <ol className="chain-steps">
                 {item.stages
-                  .flatMap((stage) => stage.steps.map((step) => ({ name: stage.chainName, step })))
+                  .flatMap((stage) =>
+                    stage.steps.map((step) => ({
+                      name: stage.chainName,
+                      position: stage.position,
+                      step,
+                    })),
+                  )
                   .slice(0, 4)
-                  .map((entry, index) => {
+                  .map((entry) => {
                     const text = `${entry.name} · ${stepText(entry.step)}`
                     return (
-                      <li key={`${item.id}-${index}`} title={text}>
+                      <li key={`${item.id}-${entry.position}-${entry.step.id}`} title={text}>
                         {text}
                       </li>
                     )
@@ -250,7 +266,9 @@ export const TaskChainList = ({ canDelete, canWrite }: {
                   <span className="task-chain-stage-index">{index + 1}</span>
                   <div className="task-chain-stage-body">
                     <div className="task-chain-stage-name">{chain?.name ?? "行为链"}</div>
-                    <div className="task-chain-stage-summary">{stageSummary(chain?.steps ?? [])}</div>
+                    <div className="task-chain-stage-summary">
+                      {stageSummary(chain?.steps ?? [])}
+                    </div>
                   </div>
                   <div className="task-chain-stage-actions">
                     <Button disabled={index === 0} onClick={() => move(index, -1)} size="small">
@@ -264,7 +282,9 @@ export const TaskChainList = ({ canDelete, canWrite }: {
                       下移
                     </Button>
                     <Button
-                      onClick={() => setRows((current) => current.filter((item) => item.key !== row.key))}
+                      onClick={() =>
+                        setRows((current) => current.filter((item) => item.key !== row.key))
+                      }
                       size="small"
                     >
                       移除

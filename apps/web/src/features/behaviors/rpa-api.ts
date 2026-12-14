@@ -372,7 +372,11 @@ export const stepText = (step: ChainStep): string => {
         return field.length === 0 ? [] : [`${label}=${field}`]
       }
       const value = step.params[key] ?? ""
-      if (key === "steps" && step.api === "CheckLive" && (step.params["jumpWhen"] ?? "off") === "off") {
+      if (
+        key === "steps" &&
+        step.api === "CheckLive" &&
+        (step.params["jumpWhen"] ?? "off") === "off"
+      ) {
         return []
       }
       if (key === "writeOnSuccessValue" || key === "writeOnFailureValue") return []
@@ -380,8 +384,9 @@ export const stepText = (step: ChainStep): string => {
         if (value.length === 0) return []
         const side = key === "writeOnSuccessField" ? "成功写回" : "失败写回"
         const written = (
-          step.params[key === "writeOnSuccessField" ? "writeOnSuccessValue" : "writeOnFailureValue"] ??
-          ""
+          step.params[
+            key === "writeOnSuccessField" ? "writeOnSuccessValue" : "writeOnFailureValue"
+          ] ?? ""
         ).trim()
         const names: Record<string, string> = {
           avatar: "头像地址",
@@ -401,8 +406,7 @@ export const stepText = (step: ChainStep): string => {
         if (value === "off" || value.trim().length === 0) return []
         return [`${label}=${value === "failure" ? "失败时" : "成功时"}`]
       }
-      const shown =
-        spec?.options === undefined ? value : optionLabel(spec, value)
+      const shown = spec?.options === undefined ? value : optionLabel(spec, value)
       return value.trim().length === 0 ? [] : [`${label}=${shown}`]
     })
     .join(" ")

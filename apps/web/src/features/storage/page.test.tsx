@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -26,7 +26,7 @@ describe("StoragePage", () => {
     expect(screen.getByText("配置NAS")).toBeVisible()
     expect(screen.getByRole("button", { name: "新增" })).toBeVisible()
     await user.click(screen.getByRole("button", { name: "新增" }))
-    expect(await screen.findByLabelText("地址")).toBeVisible()
+    await waitFor(() => expect(screen.getByLabelText("地址")).toBeVisible())
     expect(screen.getByLabelText("用户名")).toBeVisible()
     expect(screen.getByLabelText("密码")).toBeVisible()
     expect(screen.queryByLabelText("S3 地址")).not.toBeInTheDocument()

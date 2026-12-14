@@ -27,9 +27,13 @@ import {
   StatusSchema,
   WatchSchema,
 } from "./box-contract"
-import { markBoxesWithoutHeartbeat, presenceHolder, sqlState, tryAcquirePresenceLease } from "./box-presence"
+import {
+  markBoxesWithoutHeartbeat,
+  presenceHolder,
+  sqlState,
+  tryAcquirePresenceLease,
+} from "./box-presence"
 import { isLimitedHost, serviceActive } from "./box-service-limit"
-import { registerTaskChains } from "./task-chains"
 import {
   administratorFor,
   businessGroupInUse,
@@ -39,13 +43,24 @@ import {
 import { refreshDeviceHosts } from "./dispatch/fill"
 import { readFrameBody } from "./frame-body"
 import { type GuardCode, guardCatalog, normalizeGuards, xmlHasText } from "./guards"
-import { clickChanceReady, clickJumpPassed, jumpFoundCount, jumpNodesShouldSkip, jumpWhenMode, jumpWriteBack, jumpWriteKeys, jumpWriteSideReady, statusShouldJump } from "./jump-nodes"
+import {
+  clickChanceReady,
+  clickJumpPassed,
+  jumpFoundCount,
+  jumpNodesShouldSkip,
+  jumpWhenMode,
+  jumpWriteBack,
+  jumpWriteKeys,
+  jumpWriteSideReady,
+  statusShouldJump,
+} from "./jump-nodes"
 import { registerMailCode } from "./mail-code"
 import { mixedBatchRejected } from "./pit-chain"
 import { registerShareFiles } from "./share-files"
 import { backupPhone } from "./share-path"
 import { registerNasAgentRoutes } from "./storage/agent-routes"
 import { createPostgresStorageRepository } from "./storage/repository"
+import { registerTaskChains } from "./task-chains"
 
 const guardLabel = (code: string): string =>
   code === "ad" || code === "transcode" ? guardCatalog[code].label : code
@@ -377,11 +392,7 @@ const jumpNodesReady = (input: Record<string, string> | null | undefined): boole
 }
 
 const checkLiveReady = (input: Record<string, string> | null | undefined): boolean => {
-  if (
-    input !== undefined &&
-    input !== null &&
-    jumpWriteKeys.some((key) => key in input)
-  ) {
+  if (input !== undefined && input !== null && jumpWriteKeys.some((key) => key in input)) {
     return false
   }
   const when = jumpWhenMode(input?.["jumpWhen"], "off")
@@ -522,7 +533,10 @@ const writeJumpAccount = async (
   if (chosen === null) return
   const outcome = chosen.hit ? "命中" : "未命中"
   const title = logTitle.trim()
-  const prefix = title.length > 0 ? `${row.externalId} ${title} ${outcome}` : `${row.externalId} 节点跳跃${outcome}`
+  const prefix =
+    title.length > 0
+      ? `${row.externalId} ${title} ${outcome}`
+      : `${row.externalId} 节点跳跃${outcome}`
   if (row.accountId === null || row.accountId.length === 0) {
     await writeLog(sql, row.groupId, row.deviceId, "ok", `${prefix}，任务没有账号，未写回`)
     return
@@ -623,7 +637,13 @@ const writeJumpAccount = async (
 
 const cloudMachineName = (raw: string): string | null => {
   const name = raw.trim()
-  if (name.length === 0 || name.length > 200 || name.includes("/") || name.includes("\\") || name.includes("..")) {
+  if (
+    name.length === 0 ||
+    name.length > 200 ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    name.includes("..")
+  ) {
     return null
   }
   const phone = backupPhone(name).phoneName
@@ -1594,7 +1614,9 @@ export const registerBoxLink = (
             row.groupId,
             row.deviceId,
             value === "failed" ? "error" : "ok",
-            detail.length > 0 ? `${row.externalId} ${quoted}${detail}` : progressLogText(row, value, logTitle),
+            detail.length > 0
+              ? `${row.externalId} ${quoted}${detail}`
+              : progressLogText(row, value, logTitle),
           )
           if (value === "failed" || value === "cancelled") {
             await cancelLaterStages(tx, taskId, row.groupId, row.deviceId, row.externalId, {
@@ -2502,14 +2524,15 @@ export const registerBoxLink = (
         if (sources === null) return null
         return { input, scopes, skill, sources }
       })
-      if (prepared.some((item) => item === null)) return context.json({ error: "skill_rejected" }, 400)
+      if (prepared.some((item) => item === null))
+        return context.json({ error: "skill_rejected" }, 400)
       if (
         prepared.some(
           (item) =>
             item !== null &&
             item.skill === "ClickJumpNodes" &&
-            item.scopes.clickChance === "external" &&
-            item.sources.clickChance === "chance.external",
+            item.scopes["clickChance"] === "external" &&
+            item.sources["clickChance"] === "chance.external",
         )
       ) {
         return context.json({ error: "没有外部概率" }, 400)
@@ -2519,14 +2542,16 @@ export const registerBoxLink = (
           (item) =>
             item !== null &&
             item.skill === "SendText" &&
-            item.scopes.text === "external" &&
-            item.sources.text === "pool.text",
+            item.scopes["text"] === "external" &&
+            item.sources["text"] === "pool.text",
         )
       ) {
         return context.json({ error: "没有文本池" }, 400)
       }
       const parameters = prepared.flatMap((item) =>
-        item === null ? [] : [{ input: item.input, scopes: item.scopes, skill: item.skill, sources: item.sources }],
+        item === null
+          ? []
+          : [{ input: item.input, scopes: item.scopes, skill: item.skill, sources: item.sources }],
       )
       const indexNum = Number(body?.indexNum ?? 0)
       const hash = hashToken(

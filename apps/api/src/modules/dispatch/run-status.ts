@@ -7,7 +7,9 @@ export type StageAttempt = {
 
 export const accountRunStatus = (attempts: readonly StageAttempt[]): string => {
   if (attempts.length === 0) return ""
-  const ordered = [...attempts].sort((left, right) => left.stage - right.stage || left.repeat - right.repeat)
+  const ordered = [...attempts].sort(
+    (left, right) => left.stage - right.stage || left.repeat - right.repeat,
+  )
   if (ordered.every((item) => item.status === "succeeded")) return "succeeded"
   const current = ordered.find((item) => item.status !== "succeeded")
   if (current === undefined) return "succeeded"
@@ -24,7 +26,11 @@ export const accountRunStatus = (attempts: readonly StageAttempt[]): string => {
   return "queued"
 }
 
-export const displayRunStatus = (stageStatus: string, failedSteps: number, stepTotal: number): string => {
+export const displayRunStatus = (
+  stageStatus: string,
+  failedSteps: number,
+  stepTotal: number,
+): string => {
   if (stageStatus !== "failed") return stageStatus
   if (stepTotal > 0 && failedSteps < stepTotal) return "partial"
   return "failed"

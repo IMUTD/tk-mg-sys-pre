@@ -2,9 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { nodeNameOf, readChainName, readRemark, stepLogTitle } from "./step-remark"
 
-const title = (
-  patch: Partial<Parameters<typeof stepLogTitle>[0]>,
-): string =>
+const title = (patch: Partial<Parameters<typeof stepLogTitle>[0]>): string =>
   stepLogTitle({
     chainName: "",
     dispatchItemId: null,
@@ -56,9 +54,9 @@ describe("step remark", () => {
     expect(title({ chainName: "注册", remark: "等验证码", nodeName: "获取验证码" })).toBe(
       "测试-注册-等验证码-获取验证码",
     )
-    expect(title({ taskChainId: "chain", taskChainName: "", taskName: "阶段名", chainName: "养号" })).toBe(
-      "阶段名-养号--点击节点",
-    )
+    expect(
+      title({ taskChainId: "chain", taskChainName: "", taskName: "阶段名", chainName: "养号" }),
+    ).toBe("阶段名-养号--点击节点")
     expect(nodeNameOf("ClickNode", " 点击节点 ")).toBe("点击节点")
     expect(nodeNameOf("ClickNode", "")).toBe("ClickNode")
   })

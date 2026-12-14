@@ -298,12 +298,15 @@ export const BehaviorsPage = ({ canDelete, canWrite }: BehaviorsPageProps): Reac
     if (liveMap) pumpMapRef.current()
   }, [liveMap])
 
+  const selectedDeviceId = selected?.deviceId
+  const selectedIndexNum = selected?.indexNum
   useEffect(() => {
+    if (selectedDeviceId === undefined && selectedIndexNum === undefined) return
     if (!liveMapRef.current) return
     mapTicket.current += 1
     pendingMapRef.current = true
     if (!arrangingRef.current) pumpMapRef.current()
-  }, [selected?.deviceId, selected?.indexNum])
+  }, [selectedDeviceId, selectedIndexNum])
 
   useEffect(() => {
     if (!waiting && liveMapRef.current) pumpMapRef.current()
@@ -368,7 +371,10 @@ export const BehaviorsPage = ({ canDelete, canWrite }: BehaviorsPageProps): Reac
         method: "POST",
       })
       if (ticket !== requestTicket.current) return null
-      const body = (await response.json().catch(() => null)) as { error?: string; taskId?: string } | null
+      const body = (await response.json().catch(() => null)) as {
+        error?: string
+        taskId?: string
+      } | null
       const at = nowText()
       const failure =
         body?.error === "service_expired"
@@ -460,7 +466,9 @@ export const BehaviorsPage = ({ canDelete, canWrite }: BehaviorsPageProps): Reac
               onBack={() => setEditingChain(null)}
               onClearMap={stopLiveMap}
               onMapNodes={() => {
-                const step = [...(report?.steps ?? [])].reverse().find((item) => item.kind === "ArrangeNodes")
+                const step = [...(report?.steps ?? [])]
+                  .reverse()
+                  .find((item) => item.kind === "ArrangeNodes")
                 const marks = arrangedMarks(step?.result)
                 if (marks.length === 0) return "先测试节点整理，拿到坐标后再映射"
                 setNodeMarks(marks)
@@ -472,7 +480,10 @@ export const BehaviorsPage = ({ canDelete, canWrite }: BehaviorsPageProps): Reac
             />
           ) : null}
           {tab === "taskChains" ? (
-            <TaskChainList canWrite={canWrite} {...(canDelete === undefined ? {} : { canDelete })} />
+            <TaskChainList
+              canWrite={canWrite}
+              {...(canDelete === undefined ? {} : { canDelete })}
+            />
           ) : null}
           {tab === "ai" ? <AiStudio canWrite={canWrite} onTest={runTest} /> : null}
           {tab === "lab" ? (

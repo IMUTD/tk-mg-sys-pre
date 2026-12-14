@@ -3,11 +3,11 @@ import { describe, expect, it } from "bun:test"
 import type { ShareDrawFile, TextMaterial } from "./fill"
 import {
   applyReplayChoices,
+  type ReplayStep,
   redrawFile,
   redrawProxy,
   redrawText,
   replayOffers,
-  type ReplayStep,
 } from "./replay"
 
 const step = (patch: Partial<ReplayStep> & Pick<ReplayStep, "skill" | "sources">): ReplayStep => ({
@@ -30,13 +30,7 @@ const emptySelection = {
 
 describe("stage replay draws", () => {
   it("avoids the current proxy when another one is in range", () => {
-    const picked = redrawProxy(
-      [
-        { id: "proxy-a" },
-        { id: "proxy-b" },
-      ],
-      "proxy-a",
-    )
+    const picked = redrawProxy([{ id: "proxy-a" }, { id: "proxy-b" }], "proxy-a")
     expect(picked?.id).toBe("proxy-b")
   })
 
@@ -102,41 +96,52 @@ describe("stage replay draws", () => {
     const offers = replayOffers(steps, emptySelection, "落地甲", new Map([[2, true]]))
     expect(offers.map((item) => item.label)).toEqual(["代理", "V2+S5 外部参数"])
     expect(offers[1]).toMatchObject({ current: "vless://old", refresh: true, sequence: 2 })
-    const applied = applyReplayChoices(steps, [
-      { kind: "proxy", mode: "redraw" },
-      { kind: "proxy", mode: "redraw", sequence: 2 },
-    ], {
-      account: { backup_key: "", backup_name: "", identifier: "", language: "", region: "", secret: "" },
-      files: new Map(),
-      proxy: {
-        host: "9.9.9.9",
-        id: "stage",
-        link: "",
-        name: "整段",
-        password: "",
-        port: "1080",
-        safe: "",
-        tun: "",
-        username: "",
+    const applied = applyReplayChoices(
+      steps,
+      [
+        { kind: "proxy", mode: "redraw" },
+        { kind: "proxy", mode: "redraw", sequence: 2 },
+      ],
+      {
+        account: {
+          backup_key: "",
+          backup_name: "",
+          identifier: "",
+          language: "",
+          region: "",
+          secret: "",
+        },
+        files: new Map(),
+        proxy: {
+          host: "9.9.9.9",
+          id: "stage",
+          link: "",
+          name: "整段",
+          password: "",
+          port: "1080",
+          safe: "",
+          tun: "",
+          username: "",
+        },
+        stepProxies: new Map([
+          [
+            2,
+            {
+              host: "8.8.8.8",
+              id: "v5",
+              link: "vless://new",
+              name: "新代理",
+              password: "p",
+              port: "1",
+              safe: "",
+              tun: "",
+              username: "u",
+            },
+          ],
+        ]),
+        texts: new Map(),
       },
-      stepProxies: new Map([
-        [
-          2,
-          {
-            host: "8.8.8.8",
-            id: "v5",
-            link: "vless://new",
-            name: "新代理",
-            password: "p",
-            port: "1",
-            safe: "",
-            tun: "",
-            username: "u",
-          },
-        ],
-      ]),
-      texts: new Map(),
-    })
+    )
     expect(applied.proxyId).toBe("v5")
     expect(applied.steps[0]?.parameters["host"]).toBe("9.9.9.9")
     expect(applied.steps[1]?.parameters["vless"]).toBe("vless://new")

@@ -111,6 +111,10 @@ describe("execution task schema", () => {
             "stage_count",
             "repeat_index",
             "repeat_count",
+            "queue_priority",
+            "auto_retry",
+            "auto_retry_limit",
+            "chain_name",
           ],
         )
         expect(

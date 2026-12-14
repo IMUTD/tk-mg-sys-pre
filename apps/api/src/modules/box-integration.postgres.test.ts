@@ -836,76 +836,77 @@ describe("initializer and box software integration", () => {
     }
   })
 
-  pgTest(
-    "isolates administrator data, tasks and work from another administrator",
-    async () => {
-      const { sql, app, cookie, secondCookie, first, second, device, enqueue } = await setup()
-      const scanId = crypto.randomUUID()
-      await sql`insert into box_share_scan(id, device_id, status) values (${scanId}, ${device.id}, 'complete')`
-      await sql`
+  pgTest("isolates administrator data, tasks and work from another administrator", async () => {
+    const { sql, app, cookie, secondCookie, first, second, device, enqueue } = await setup()
+    const scanId = crypto.randomUUID()
+    await sql`insert into box_share_scan(id, device_id, status) values (${scanId}, ${device.id}, 'complete')`
+    await sql`
         insert into box_share_entry(
           device_id, bucket, relative_path, parent_path, name, kind, category, last_scan_id
         ) values (
           ${device.id}, 'share', 'private.jpg', '', 'private.jpg', 'file', 'image', ${scanId}
         )`
-      const created = z
-        .object({ taskId: z.string() })
-        .parse(await (await enqueue("admin-isolation")).json())
-      const otherId = crypto.randomUUID()
-      const otherToken = "second-administrator-agent-token"
-      await sql`
+    const created = z
+      .object({ taskId: z.string() })
+      .parse(await (await enqueue("admin-isolation")).json())
+    const otherId = crypto.randomUUID()
+    const otherToken = "second-administrator-agent-token"
+    await sql`
         insert into device(id, group_id, external_id, host, name, model, assignee_user_id)
         values (
           ${otherId}, ${second.groupId}, 'box-two', '192.0.2.12', 'Second box', 'Q1', ${second.userId}
         )`
-      await sql`
+    await sql`
         insert into device_agent(device_id, token_hash) values (${otherId}, ${hash(otherToken)})`
-      const ownFiles = await app.request("/api/share-files?category=image", {
-        headers: { cookie },
-      })
-      expect(JSON.stringify(await ownFiles.json())).toContain("private.jpg")
-      const otherFiles = await app.request("/api/share-files?category=image", {
-        headers: { cookie: secondCookie },
-      })
-      expect(JSON.stringify(await otherFiles.json())).not.toContain("private.jpg")
-      const deviceList = z.array(z.object({ externalId: z.string() }))
-      expect(
-        deviceList
-          .parse(await (await app.request("/api/devices", { headers: { cookie } })).json())
-          .map((item) => item.externalId),
-      ).toEqual(["box-one"])
-      expect(
-        deviceList
-          .parse(await (await app.request("/api/devices", { headers: { cookie: secondCookie } })).json())
-          .map((item) => item.externalId),
-      ).toEqual(["box-two"])
-      expect(
-        (await app.request(`/api/tasks/${created.taskId}`, { headers: { cookie: secondCookie } }))
-          .status,
-      ).toBe(404)
-      expect(
-        (
-          await app.request(`/api/groups/${first.groupId}/dispatches`, {
-            headers: { cookie: secondCookie },
-          })
-        ).status,
-      ).toBe(404)
-      const otherWork = await app.request("/api/operation-logs", { headers: { cookie: secondCookie } })
-      expect(JSON.stringify(await otherWork.json())).not.toContain("已下发")
-      const ownWork = await app.request("/api/operation-logs", { headers: { cookie } })
-      expect(JSON.stringify(await ownWork.json())).toContain("已下发")
-      const stolen = await app.request("/agent/tasks/claim?boxId=box-two&wait=0", {
-        method: "POST",
-        headers: { authorization: `Bearer ${otherToken}` },
-      })
-      expect(stolen.status).toBe(204)
-      expect(
-        (
-          await sql`select id from execution_task where id = ${created.taskId}::uuid and status = 'queued'`
-        ).length,
-      ).toBe(1)
-    },
-  )
+    const ownFiles = await app.request("/api/share-files?category=image", {
+      headers: { cookie },
+    })
+    expect(JSON.stringify(await ownFiles.json())).toContain("private.jpg")
+    const otherFiles = await app.request("/api/share-files?category=image", {
+      headers: { cookie: secondCookie },
+    })
+    expect(JSON.stringify(await otherFiles.json())).not.toContain("private.jpg")
+    const deviceList = z.array(z.object({ externalId: z.string() }))
+    expect(
+      deviceList
+        .parse(await (await app.request("/api/devices", { headers: { cookie } })).json())
+        .map((item) => item.externalId),
+    ).toEqual(["box-one"])
+    expect(
+      deviceList
+        .parse(
+          await (await app.request("/api/devices", { headers: { cookie: secondCookie } })).json(),
+        )
+        .map((item) => item.externalId),
+    ).toEqual(["box-two"])
+    expect(
+      (await app.request(`/api/tasks/${created.taskId}`, { headers: { cookie: secondCookie } }))
+        .status,
+    ).toBe(404)
+    expect(
+      (
+        await app.request(`/api/groups/${first.groupId}/dispatches`, {
+          headers: { cookie: secondCookie },
+        })
+      ).status,
+    ).toBe(404)
+    const otherWork = await app.request("/api/operation-logs", {
+      headers: { cookie: secondCookie },
+    })
+    expect(JSON.stringify(await otherWork.json())).not.toContain("已下发")
+    const ownWork = await app.request("/api/operation-logs", { headers: { cookie } })
+    expect(JSON.stringify(await ownWork.json())).toContain("已下发")
+    const stolen = await app.request("/agent/tasks/claim?boxId=box-two&wait=0", {
+      method: "POST",
+      headers: { authorization: `Bearer ${otherToken}` },
+    })
+    expect(stolen.status).toBe(204)
+    expect(
+      (
+        await sql`select id from execution_task where id = ${created.taskId}::uuid and status = 'queued'`
+      ).length,
+    ).toBe(1)
+  })
 
   pgTest("does not lock the device when the box has no open task", async () => {
     const { sql, app, device } = await setup()
@@ -926,10 +927,7 @@ describe("initializer and box software integration", () => {
       method: "POST",
       headers: { authorization: `Bearer ${token}` },
     })
-    const result = await Promise.race([
-      pending.then((response) => response),
-      Bun.sleep(800).then(() => null),
-    ])
+    const result = await Promise.race([Promise.resolve(pending), Bun.sleep(800).then(() => null)])
     release()
     await held
     if (result === null) {
@@ -1217,6 +1215,7 @@ describe("initializer and box software integration", () => {
             "/agent/heartbeat",
             {
               boxId: "box-one",
+              slotsFresh: true,
               slots: [1, 2].map((indexNum) => ({ indexNum, status: "running" })),
             },
             true,
@@ -1563,400 +1562,410 @@ describe("initializer and box software integration", () => {
     ])
   })
 
-  pgTest("writes a jump tag onto the task account", async () => {
-    const { sql, post, claim, device } = await setup()
-    expect(
-      (
-        await post(
-          "/api/tasks",
-          {
-            deviceId: device.id,
-            indexNum: 1,
-            steps: [
-              {
-                skill: "JumpNodes",
-                input: { text: "Home", steps: "1", tagOnSuccess: "a".repeat(65) },
-              },
-            ],
-          },
-          false,
-          "jump-tag-long",
-        )
-      ).status,
-    ).toBe(400)
-    expect(
-      (
-        await post(
-          "/api/tasks",
-          {
-            deviceId: device.id,
-            indexNum: 1,
-            steps: [{ skill: "CheckLive", input: { tagOnFailure: "未登录" } }],
-          },
-          false,
-          "jump-tag-live",
-        )
-      ).status,
-    ).toBe(400)
-    expect(
-      (
-        await post(
-          "/api/tasks",
-          {
-            deviceId: device.id,
-            indexNum: 1,
-            steps: [
-              {
-                skill: "JumpNodes",
-                input: {
-                  text: "Home",
-                  steps: "1",
-                  writeOnSuccessField: "identifier",
-                  writeOnSuccessValue: "a",
+  pgTest(
+    "writes a jump tag onto the task account",
+    async () => {
+      const { sql, post, claim, device } = await setup()
+      expect(
+        (
+          await post(
+            "/api/tasks",
+            {
+              deviceId: device.id,
+              indexNum: 1,
+              steps: [
+                {
+                  skill: "JumpNodes",
+                  input: { text: "Home", steps: "1", tagOnSuccess: "a".repeat(65) },
                 },
-              },
-            ],
-          },
-          false,
-          "jump-write-field",
-        )
-      ).status,
-    ).toBe(400)
-    expect(
-      (
-        await post(
-          "/api/tasks",
-          {
-            deviceId: device.id,
-            indexNum: 1,
-            steps: [
-              {
-                skill: "JumpNodes",
-                input: {
-                  text: "Home",
-                  steps: "1",
-                  writeOnSuccessField: "follower",
-                  writeOnSuccessValue: "01",
+              ],
+            },
+            false,
+            "jump-tag-long",
+          )
+        ).status,
+      ).toBe(400)
+      expect(
+        (
+          await post(
+            "/api/tasks",
+            {
+              deviceId: device.id,
+              indexNum: 1,
+              steps: [{ skill: "CheckLive", input: { tagOnFailure: "未登录" } }],
+            },
+            false,
+            "jump-tag-live",
+          )
+        ).status,
+      ).toBe(400)
+      expect(
+        (
+          await post(
+            "/api/tasks",
+            {
+              deviceId: device.id,
+              indexNum: 1,
+              steps: [
+                {
+                  skill: "JumpNodes",
+                  input: {
+                    text: "Home",
+                    steps: "1",
+                    writeOnSuccessField: "identifier",
+                    writeOnSuccessValue: "a",
+                  },
                 },
-              },
-            ],
-          },
-          false,
-          "jump-write-number",
-        )
-      ).status,
-    ).toBe(400)
-    expect(
-      (
-        await post(
-          "/api/tasks",
-          {
-            deviceId: device.id,
-            indexNum: 1,
-            steps: [
-              {
-                skill: "CheckLive",
-                input: { writeOnSuccessField: "tags", writeOnSuccessValue: "已登录" },
-              },
-            ],
-          },
-          false,
-          "jump-write-live",
-        )
-      ).status,
-    ).toBe(400)
-    const accounts = await sql<{ id: string }[]>`
+              ],
+            },
+            false,
+            "jump-write-field",
+          )
+        ).status,
+      ).toBe(400)
+      expect(
+        (
+          await post(
+            "/api/tasks",
+            {
+              deviceId: device.id,
+              indexNum: 1,
+              steps: [
+                {
+                  skill: "JumpNodes",
+                  input: {
+                    text: "Home",
+                    steps: "1",
+                    writeOnSuccessField: "follower",
+                    writeOnSuccessValue: "01",
+                  },
+                },
+              ],
+            },
+            false,
+            "jump-write-number",
+          )
+        ).status,
+      ).toBe(400)
+      expect(
+        (
+          await post(
+            "/api/tasks",
+            {
+              deviceId: device.id,
+              indexNum: 1,
+              steps: [
+                {
+                  skill: "CheckLive",
+                  input: { writeOnSuccessField: "tags", writeOnSuccessValue: "已登录" },
+                },
+              ],
+            },
+            false,
+            "jump-write-live",
+          )
+        ).status,
+      ).toBe(400)
+      const accounts = await sql<{ id: string }[]>`
       insert into operation_account(group_id, identifier, name, encrypted_secret, tags)
       values (${device.groupId}::uuid, 'jump-user', 'jump-user', 'x', ${sql.array(["一组"])})
       returning id::text as id
     `
-    const accountId = accounts[0]?.id ?? ""
-    const created = await post(
-      "/api/tasks",
-      {
-        deviceId: device.id,
-        indexNum: 1,
-        steps: [
-          {
-            skill: "JumpNodes",
-            input: { text: "Home", steps: "1", tagOnFailure: "未登录", tagOnSuccess: "已登录" },
-          },
-        ],
-      },
-      false,
-      "jump-tag-hit",
-    )
-    expect(created.status).toBe(201)
-    const pointer = z
-      .object({
-        task_id: z.string().uuid(),
-        checkpoint: z.object({ step_id: z.string().uuid() }),
-        templateDoc: z.object({
-          steps: z.array(z.object({ input: z.record(z.string(), z.string()).optional() })),
-        }),
-      })
-      .parse(await (await claim()).json())
-    expect(pointer.templateDoc.steps[0]?.input?.["tagOnSuccess"]).toBe("已登录")
-    expect(pointer.templateDoc.steps[0]?.input?.["tagOnFailure"]).toBe("未登录")
-    expect(pointer.templateDoc.steps[0]?.input?.["steps"]).toBe("1")
-    expect(pointer.templateDoc.steps[0]?.input?.["jumpWhen"]).toBeUndefined()
-    await sql`update execution_task set account_id = ${accountId}::uuid where id = ${pointer.task_id}::uuid`
-    const report = (taskId: string, stepId: string, count: string, status = "succeeded") =>
-      post(
-        `/agent/tasks/${taskId}/status`,
-        { status, checkpoint: { step_id: stepId, outputs: { count } } },
-        true,
+      const accountId = accounts[0]?.id ?? ""
+      const created = await post(
+        "/api/tasks",
+        {
+          deviceId: device.id,
+          indexNum: 1,
+          steps: [
+            {
+              skill: "JumpNodes",
+              input: { text: "Home", steps: "1", tagOnFailure: "未登录", tagOnSuccess: "已登录" },
+            },
+          ],
+        },
+        false,
+        "jump-tag-hit",
       )
-    expect((await report(pointer.task_id, pointer.checkpoint.step_id, "2")).status).toBe(200)
-    expect((await report(pointer.task_id, pointer.checkpoint.step_id, "2")).status).toBe(200)
-    expect(
-      await sql`select tags from operation_account where id = ${accountId}::uuid`,
-    ).toEqual([{ tags: ["一组", "已登录"] }])
-    const missed = await post(
-      "/api/tasks",
-      {
-        deviceId: device.id,
-        indexNum: 1,
-        steps: [
-          {
-            skill: "JumpNodes",
-            input: { text: "Home", steps: "1", tagOnFailure: "未登录", tagOnSuccess: "已登录" },
-          },
-        ],
-      },
-      false,
-      "jump-tag-miss",
-    )
-    expect(missed.status).toBe(201)
-    const missPointer = z
-      .object({
-        task_id: z.string().uuid(),
-        checkpoint: z.object({ step_id: z.string().uuid() }),
-      })
-      .parse(await (await claim()).json())
-    await sql`update execution_task set account_id = ${accountId}::uuid where id = ${missPointer.task_id}::uuid`
-    expect((await report(missPointer.task_id, missPointer.checkpoint.step_id, "0")).status).toBe(200)
-    expect(
-      await sql`select tags from operation_account where id = ${accountId}::uuid`,
-    ).toEqual([{ tags: ["一组", "已登录", "未登录"] }])
-    const counted = await post(
-      "/api/tasks",
-      {
-        deviceId: device.id,
-        indexNum: 1,
-        steps: [
-          {
-            skill: "JumpNodes",
-            input: {
-              text: "Home",
-              steps: "1",
-              writeOnFailureField: "follower",
-              writeOnFailureValue: "8",
-              writeOnSuccessField: "follower",
-              writeOnSuccessValue: "1200",
+      expect(created.status).toBe(201)
+      const pointer = z
+        .object({
+          task_id: z.string().uuid(),
+          checkpoint: z.object({ step_id: z.string().uuid() }),
+          templateDoc: z.object({
+            steps: z.array(z.object({ input: z.record(z.string(), z.string()).optional() })),
+          }),
+        })
+        .parse(await (await claim()).json())
+      expect(pointer.templateDoc.steps[0]?.input?.["tagOnSuccess"]).toBe("已登录")
+      expect(pointer.templateDoc.steps[0]?.input?.["tagOnFailure"]).toBe("未登录")
+      expect(pointer.templateDoc.steps[0]?.input?.["steps"]).toBe("1")
+      expect(pointer.templateDoc.steps[0]?.input?.["jumpWhen"]).toBeUndefined()
+      await sql`update execution_task set account_id = ${accountId}::uuid where id = ${pointer.task_id}::uuid`
+      const report = (taskId: string, stepId: string, count: string, status = "succeeded") =>
+        post(
+          `/agent/tasks/${taskId}/status`,
+          { status, checkpoint: { step_id: stepId, outputs: { count } } },
+          true,
+        )
+      expect((await report(pointer.task_id, pointer.checkpoint.step_id, "2")).status).toBe(200)
+      expect((await report(pointer.task_id, pointer.checkpoint.step_id, "2")).status).toBe(200)
+      expect([
+        ...(await sql`select tags from operation_account where id = ${accountId}::uuid`),
+      ]).toEqual([{ tags: ["一组", "已登录"] }])
+      const missed = await post(
+        "/api/tasks",
+        {
+          deviceId: device.id,
+          indexNum: 1,
+          steps: [
+            {
+              skill: "JumpNodes",
+              input: { text: "Home", steps: "1", tagOnFailure: "未登录", tagOnSuccess: "已登录" },
             },
-          },
-        ],
-      },
-      false,
-      "jump-write-follower",
-    )
-    expect(counted.status).toBe(201)
-    const countedPointer = z
-      .object({
-        task_id: z.string().uuid(),
-        checkpoint: z.object({ step_id: z.string().uuid() }),
-        templateDoc: z.object({
-          steps: z.array(z.object({ input: z.record(z.string(), z.string()).optional() })),
-        }),
-      })
-      .parse(await (await claim()).json())
-    expect(countedPointer.templateDoc.steps[0]?.input?.["writeOnSuccessField"]).toBe("follower")
-    expect(countedPointer.templateDoc.steps[0]?.input?.["writeOnSuccessValue"]).toBe("1200")
-    await sql`update execution_task set account_id = ${accountId}::uuid where id = ${countedPointer.task_id}::uuid`
-    expect(
-      (await report(countedPointer.task_id, countedPointer.checkpoint.step_id, "2")).status,
-    ).toBe(200)
-    expect(
-      await sql`select follower::text as follower, tags from operation_account where id = ${accountId}::uuid`,
-    ).toEqual([{ follower: "1200", tags: ["一组", "已登录", "未登录"] }])
-    const recounted = await post(
-      "/api/tasks",
-      {
-        deviceId: device.id,
-        indexNum: 1,
-        steps: [
-          {
-            skill: "JumpNodes",
-            input: {
-              text: "Home",
-              steps: "1",
-              writeOnFailureField: "follower",
-              writeOnFailureValue: "8",
-              writeOnSuccessField: "follower",
-              writeOnSuccessValue: "1200",
+          ],
+        },
+        false,
+        "jump-tag-miss",
+      )
+      expect(missed.status).toBe(201)
+      const missPointer = z
+        .object({
+          task_id: z.string().uuid(),
+          checkpoint: z.object({ step_id: z.string().uuid() }),
+        })
+        .parse(await (await claim()).json())
+      await sql`update execution_task set account_id = ${accountId}::uuid where id = ${missPointer.task_id}::uuid`
+      expect((await report(missPointer.task_id, missPointer.checkpoint.step_id, "0")).status).toBe(
+        200,
+      )
+      expect([
+        ...(await sql`select tags from operation_account where id = ${accountId}::uuid`),
+      ]).toEqual([{ tags: ["一组", "已登录", "未登录"] }])
+      const counted = await post(
+        "/api/tasks",
+        {
+          deviceId: device.id,
+          indexNum: 1,
+          steps: [
+            {
+              skill: "JumpNodes",
+              input: {
+                text: "Home",
+                steps: "1",
+                writeOnFailureField: "follower",
+                writeOnFailureValue: "8",
+                writeOnSuccessField: "follower",
+                writeOnSuccessValue: "1200",
+              },
             },
-          },
-        ],
-      },
-      false,
-      "jump-write-follower-miss",
-    )
-    expect(recounted.status).toBe(201)
-    const recountedPointer = z
-      .object({
-        task_id: z.string().uuid(),
-        checkpoint: z.object({ step_id: z.string().uuid() }),
-      })
-      .parse(await (await claim()).json())
-    await sql`update execution_task set account_id = ${accountId}::uuid where id = ${recountedPointer.task_id}::uuid`
-    expect(
-      (await report(recountedPointer.task_id, recountedPointer.checkpoint.step_id, "0")).status,
-    ).toBe(200)
-    expect(
-      await sql`select follower::text as follower, tags from operation_account where id = ${accountId}::uuid`,
-    ).toEqual([{ follower: "8", tags: ["一组", "已登录", "未登录"] }])
-    const alone = await post(
-      "/api/tasks",
-      {
-        deviceId: device.id,
-        indexNum: 1,
-        steps: [
-          { skill: "JumpNodes", input: { text: "Home", steps: "1", tagOnSuccess: "已登录" } },
-        ],
-      },
-      false,
-      "jump-tag-none",
-    )
-    expect(alone.status).toBe(201)
-    const alonePointer = z
-      .object({
-        task_id: z.string().uuid(),
-        checkpoint: z.object({ step_id: z.string().uuid() }),
-      })
-      .parse(await (await claim()).json())
-    expect((await report(alonePointer.task_id, alonePointer.checkpoint.step_id, "2")).status).toBe(
-      200,
-    )
-    await sql`update operation_account set deleted = true where id = ${accountId}::uuid`
-    const removed = await post(
-      "/api/tasks",
-      {
-        deviceId: device.id,
-        indexNum: 1,
-        steps: [
-          { skill: "JumpNodes", input: { text: "Home", steps: "1", tagOnSuccess: "已登录" } },
-        ],
-      },
-      false,
-      "jump-tag-deleted",
-    )
-    expect(removed.status).toBe(201)
-    const removedPointer = z
-      .object({
-        task_id: z.string().uuid(),
-        checkpoint: z.object({ step_id: z.string().uuid() }),
-      })
-      .parse(await (await claim()).json())
-    await sql`update execution_task set account_id = ${accountId}::uuid where id = ${removedPointer.task_id}::uuid`
-    expect(
-      (await report(removedPointer.task_id, removedPointer.checkpoint.step_id, "2")).status,
-    ).toBe(200)
-    const failed = await post(
-      "/api/tasks",
-      {
-        deviceId: device.id,
-        indexNum: 1,
-        steps: [
-          { skill: "JumpNodes", input: { text: "Home", steps: "1", tagOnFailure: "未登录" } },
-        ],
-      },
-      false,
-      "jump-tag-fail",
-    )
-    expect(failed.status).toBe(201)
-    const failedPointer = z
-      .object({
-        task_id: z.string().uuid(),
-        checkpoint: z.object({ step_id: z.string().uuid() }),
-      })
-      .parse(await (await claim()).json())
-    await sql`update execution_task set account_id = ${accountId}::uuid where id = ${failedPointer.task_id}::uuid`
-    expect(
-      (await report(failedPointer.task_id, failedPointer.checkpoint.step_id, "0", "failed")).status,
-    ).toBe(200)
-    expect(
-      await sql`select tags from operation_account where id = ${accountId}::uuid`,
-    ).toEqual([{ tags: ["一组", "已登录", "未登录"] }])
-    expect(
-      await sql<{ text: string }[]>`
+          ],
+        },
+        false,
+        "jump-write-follower",
+      )
+      expect(counted.status).toBe(201)
+      const countedPointer = z
+        .object({
+          task_id: z.string().uuid(),
+          checkpoint: z.object({ step_id: z.string().uuid() }),
+          templateDoc: z.object({
+            steps: z.array(z.object({ input: z.record(z.string(), z.string()).optional() })),
+          }),
+        })
+        .parse(await (await claim()).json())
+      expect(countedPointer.templateDoc.steps[0]?.input?.["writeOnSuccessField"]).toBe("follower")
+      expect(countedPointer.templateDoc.steps[0]?.input?.["writeOnSuccessValue"]).toBe("1200")
+      await sql`update execution_task set account_id = ${accountId}::uuid where id = ${countedPointer.task_id}::uuid`
+      expect(
+        (await report(countedPointer.task_id, countedPointer.checkpoint.step_id, "2")).status,
+      ).toBe(200)
+      expect([
+        ...(await sql`select follower::text as follower, tags from operation_account where id = ${accountId}::uuid`),
+      ]).toEqual([{ follower: "1200", tags: ["一组", "已登录", "未登录"] }])
+      const recounted = await post(
+        "/api/tasks",
+        {
+          deviceId: device.id,
+          indexNum: 1,
+          steps: [
+            {
+              skill: "JumpNodes",
+              input: {
+                text: "Home",
+                steps: "1",
+                writeOnFailureField: "follower",
+                writeOnFailureValue: "8",
+                writeOnSuccessField: "follower",
+                writeOnSuccessValue: "1200",
+              },
+            },
+          ],
+        },
+        false,
+        "jump-write-follower-miss",
+      )
+      expect(recounted.status).toBe(201)
+      const recountedPointer = z
+        .object({
+          task_id: z.string().uuid(),
+          checkpoint: z.object({ step_id: z.string().uuid() }),
+        })
+        .parse(await (await claim()).json())
+      await sql`update execution_task set account_id = ${accountId}::uuid where id = ${recountedPointer.task_id}::uuid`
+      expect(
+        (await report(recountedPointer.task_id, recountedPointer.checkpoint.step_id, "0")).status,
+      ).toBe(200)
+      expect([
+        ...(await sql`select follower::text as follower, tags from operation_account where id = ${accountId}::uuid`),
+      ]).toEqual([{ follower: "8", tags: ["一组", "已登录", "未登录"] }])
+      const alone = await post(
+        "/api/tasks",
+        {
+          deviceId: device.id,
+          indexNum: 1,
+          steps: [
+            { skill: "JumpNodes", input: { text: "Home", steps: "1", tagOnSuccess: "已登录" } },
+          ],
+        },
+        false,
+        "jump-tag-none",
+      )
+      expect(alone.status).toBe(201)
+      const alonePointer = z
+        .object({
+          task_id: z.string().uuid(),
+          checkpoint: z.object({ step_id: z.string().uuid() }),
+        })
+        .parse(await (await claim()).json())
+      expect(
+        (await report(alonePointer.task_id, alonePointer.checkpoint.step_id, "2")).status,
+      ).toBe(200)
+      await sql`update operation_account set deleted = true where id = ${accountId}::uuid`
+      const removed = await post(
+        "/api/tasks",
+        {
+          deviceId: device.id,
+          indexNum: 1,
+          steps: [
+            { skill: "JumpNodes", input: { text: "Home", steps: "1", tagOnSuccess: "已登录" } },
+          ],
+        },
+        false,
+        "jump-tag-deleted",
+      )
+      expect(removed.status).toBe(201)
+      const removedPointer = z
+        .object({
+          task_id: z.string().uuid(),
+          checkpoint: z.object({ step_id: z.string().uuid() }),
+        })
+        .parse(await (await claim()).json())
+      await sql`update execution_task set account_id = ${accountId}::uuid where id = ${removedPointer.task_id}::uuid`
+      expect(
+        (await report(removedPointer.task_id, removedPointer.checkpoint.step_id, "2")).status,
+      ).toBe(200)
+      const failed = await post(
+        "/api/tasks",
+        {
+          deviceId: device.id,
+          indexNum: 1,
+          steps: [
+            { skill: "JumpNodes", input: { text: "Home", steps: "1", tagOnFailure: "未登录" } },
+          ],
+        },
+        false,
+        "jump-tag-fail",
+      )
+      expect(failed.status).toBe(201)
+      const failedPointer = z
+        .object({
+          task_id: z.string().uuid(),
+          checkpoint: z.object({ step_id: z.string().uuid() }),
+        })
+        .parse(await (await claim()).json())
+      await sql`update execution_task set account_id = ${accountId}::uuid where id = ${failedPointer.task_id}::uuid`
+      expect(
+        (await report(failedPointer.task_id, failedPointer.checkpoint.step_id, "0", "failed"))
+          .status,
+      ).toBe(200)
+      expect([
+        ...(await sql`select tags from operation_account where id = ${accountId}::uuid`),
+      ]).toEqual([{ tags: ["一组", "已登录", "未登录"] }])
+      expect([
+        ...(await sql<{ text: string }[]>`
         select text from operation_log where text like '%节点跳跃%' order by id
-      `,
-    ).toEqual([
-      { text: "box-one 节点跳跃命中，账号写回标签 已登录" },
-      { text: "box-one 节点跳跃未命中，账号写回标签 未登录" },
-      { text: "box-one 节点跳跃命中，账号写回粉丝量 1200" },
-      { text: "box-one 节点跳跃未命中，账号写回粉丝量 8" },
-      { text: "box-one 节点跳跃命中，任务没有账号，未写回" },
-      { text: "box-one 节点跳跃命中，账号已删除，未写回" },
-    ])
-  }, 60000)
+      `),
+      ]).toEqual([
+        { text: "box-one 节点跳跃命中，账号写回标签 已登录" },
+        { text: "box-one 节点跳跃未命中，账号写回标签 未登录" },
+        { text: "box-one 节点跳跃命中，账号写回粉丝量 1200" },
+        { text: "box-one 节点跳跃未命中，账号写回粉丝量 8" },
+        { text: "box-one 节点跳跃命中，任务没有账号，未写回" },
+        { text: "box-one 节点跳跃命中，账号已删除，未写回" },
+      ])
+    },
+    60000,
+  )
 
-  pgTest("keeps inventory until a fresh slot report and extends the lease to 90 seconds", async () => {
-    const { sql, post, device, enqueue, claim } = await setup()
-    await sql`
+  pgTest(
+    "keeps inventory until a fresh slot report and extends the lease to 90 seconds",
+    async () => {
+      const { sql, post, device, enqueue, claim } = await setup()
+      await sql`
       insert into device_instance (device_id, instance_index, label, status, container_id, api_port, rpa_port)
       values (${device.id}::uuid, 1, 'keep', 'online', 'cid', 30001, 30002)`
-    expect(
-      (
-        await post(
-          "/agent/heartbeat",
-          { boxId: "box-one", slots: [{ indexNum: 1, name: "changed", apiPort: 111 }] },
-          true,
-        )
-      ).status,
-    ).toBe(200)
-    expect(
-      await sql`
+      expect(
+        (
+          await post(
+            "/agent/heartbeat",
+            { boxId: "box-one", slots: [{ indexNum: 1, name: "changed", apiPort: 111 }] },
+            true,
+          )
+        ).status,
+      ).toBe(200)
+      expect([
+        ...(await sql`
         select label, api_port as "apiPort"
-        from device_instance where device_id = ${device.id}::uuid and instance_index = 1`,
-    ).toEqual([{ label: "keep", apiPort: 30001 }])
-    expect(
-      (
-        await post(
-          "/agent/heartbeat",
-          {
-            boxId: "box-one",
-            slotsFresh: true,
-            slots: [{ indexNum: 1, name: "next", apiPort: 222, status: "running" }],
-          },
-          true,
-        )
-      ).status,
-    ).toBe(200)
-    expect(
-      await sql`
+        from device_instance where device_id = ${device.id}::uuid and instance_index = 1`),
+      ]).toEqual([{ label: "keep", apiPort: 30001 }])
+      expect(
+        (
+          await post(
+            "/agent/heartbeat",
+            {
+              boxId: "box-one",
+              slotsFresh: true,
+              slots: [{ indexNum: 1, name: "next", apiPort: 222, status: "running" }],
+            },
+            true,
+          )
+        ).status,
+      ).toBe(200)
+      expect([
+        ...(await sql`
         select label, api_port as "apiPort"
-        from device_instance where device_id = ${device.id}::uuid and instance_index = 1`,
-    ).toEqual([{ label: "next", apiPort: 222 }])
-    expect((await enqueue("lease-90")).status).toBe(201)
-    const pointer = Pointer.parse(await (await claim()).json())
-    const runLease = async () =>
-      (
-        await sql<{ ok: boolean }[]>`
+        from device_instance where device_id = ${device.id}::uuid and instance_index = 1`),
+      ]).toEqual([{ label: "next", apiPort: 222 }])
+      expect((await enqueue("lease-90")).status).toBe(201)
+      const pointer = Pointer.parse(await (await claim()).json())
+      const runLease = async () =>
+        (
+          await sql<{ ok: boolean }[]>`
           select claim_expires_at > now() + interval '60 seconds' as ok
           from execution_task_run where task_id = ${pointer.task_id}::uuid`
-      )[0]?.["ok"]
-    expect(await runLease()).toBe(true)
-    expect((await post("/agent/heartbeat", { boxId: "box-one" }, true)).status).toBe(200)
-    expect(await runLease()).toBe(true)
-    expect(
-      (
-        await sql<{ ok: boolean }[]>`
+        )[0]?.["ok"]
+      expect(await runLease()).toBe(true)
+      expect((await post("/agent/heartbeat", { boxId: "box-one" }, true)).status).toBe(200)
+      expect(await runLease()).toBe(true)
+      expect(
+        (
+          await sql<{ ok: boolean }[]>`
           select expires_at > now() + interval '60 seconds' as ok
           from execution_task_device_lease
           where task_id = ${pointer.task_id}::uuid and released_at is null`
-      )[0]?.["ok"],
-    ).toBe(true)
-  })
+        )[0]?.["ok"],
+      ).toBe(true)
+    },
+  )
 })

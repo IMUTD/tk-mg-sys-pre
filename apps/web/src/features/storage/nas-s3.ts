@@ -50,7 +50,10 @@ export const readNasCards = (payload: unknown): NasCard[] => {
 }
 
 const encodeRfc3986 = (value: string): string =>
-  encodeURIComponent(value).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+  encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
 
 const hex = (buffer: ArrayBuffer): string =>
   [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, "0")).join("")
@@ -59,7 +62,13 @@ const sha256Hex = async (value: string): Promise<string> =>
   hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))
 
 const hmac = async (key: BufferSource, value: string): Promise<ArrayBuffer> => {
-  const cryptoKey = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    key,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  )
   return crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(value))
 }
 
@@ -79,7 +88,10 @@ export const signedNasRequest = async (
   const endpoint = new URL(config.endpoint)
   const amz = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "")
   const stamp = amz.slice(0, 8)
-  const canonicalUri = `/${[config.bucket, ...key.split("/")].filter((part) => part.length > 0).map(encodeRfc3986).join("/")}`
+  const canonicalUri = `/${[config.bucket, ...key.split("/")]
+    .filter((part) => part.length > 0)
+    .map(encodeRfc3986)
+    .join("/")}`
   const canonicalQuery = Object.keys(query)
     .sort()
     .map((name) => `${encodeRfc3986(name)}=${encodeRfc3986(query[name] ?? "")}`)
@@ -88,7 +100,12 @@ export const signedNasRequest = async (
   const signedHeaders = "host;x-amz-content-sha256;x-amz-date"
   const canonical = `${method}\n${canonicalUri}\n${canonicalQuery}\n${canonicalHeaders}\n${signedHeaders}\n${emptyHash}`
   const scope = `${stamp}/us-east-1/s3/aws4_request`
-  const signature = hex(await hmac(await signingKey(config.secret, stamp), `AWS4-HMAC-SHA256\n${amz}\n${scope}\n${await sha256Hex(canonical)}`))
+  const signature = hex(
+    await hmac(
+      await signingKey(config.secret, stamp),
+      `AWS4-HMAC-SHA256\n${amz}\n${scope}\n${await sha256Hex(canonical)}`,
+    ),
+  )
   const url = `${endpoint.origin}${canonicalUri}${canonicalQuery.length === 0 ? "" : `?${canonicalQuery}`}`
   return fetch(url, {
     headers: {

@@ -48,9 +48,11 @@ export const dispatchTimes = (
     }
   }
   if (started === null) return { finishedAt: null, startedAt: null }
-  const done = taskCount > 0 && taskFinished === taskCount && finished !== null
   return {
-    finishedAt: done ? finished.toISOString() : null,
+    finishedAt:
+      taskCount > 0 && taskFinished === taskCount && finished !== null
+        ? finished.toISOString()
+        : null,
     startedAt: started.toISOString(),
   }
 }
@@ -251,7 +253,8 @@ export const buildSegments = (input: {
     const ordered = [...list].sort((left, right) => left.sequence - right.sequence)
     let latest: SegmentTask | null = null
     for (const task of input.tasks) {
-      if (task.stagePosition !== head.stagePosition || task.repeatIndex !== head.repeatIndex) continue
+      if (task.stagePosition !== head.stagePosition || task.repeatIndex !== head.repeatIndex)
+        continue
       latest = laterTask(latest, task)
     }
     const chosen = latest

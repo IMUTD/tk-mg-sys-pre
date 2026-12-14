@@ -32,7 +32,9 @@ const api: AuthApi = {
 
 const LabHarness = (): ReactNode => {
   const applyScreen = useRef<(start: DevicePoint, end: DevicePoint) => string | null>(() => null)
-  return <ApiLab applyScreen={applyScreen} onEnqueue={async () => null} pending={false} skills={[]} />
+  return (
+    <ApiLab applyScreen={applyScreen} onEnqueue={async () => null} pending={false} skills={[]} />
+  )
 }
 
 const renderLab = (): void => {
@@ -78,7 +80,9 @@ describe("ApiLab recent uses", () => {
     expect(updated[0]).toHaveTextContent("点击")
     await actor.clear(screen.getByRole("textbox", { name: "x" }))
     await actor.type(screen.getByRole("textbox", { name: "x" }), "222")
-    await actor.click(updated[0]!)
+    const firstUpdated = updated[0]
+    if (firstUpdated === undefined) throw new Error("missing record")
+    await actor.click(firstUpdated)
     expect(screen.getByRole("textbox", { name: "x" })).toHaveValue("111")
   })
 })

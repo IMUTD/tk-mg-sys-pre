@@ -132,7 +132,13 @@ const parseHierarchy = (xml: string): { count: number; roots: NodeView[] } | nul
   return { count: roots.reduce((sum, node) => sum + nodeCount(node), 0), roots }
 }
 
-const NodeLine = ({ depth, node }: { readonly depth: number; readonly node: NodeView }): ReactNode => {
+const NodeLine = ({
+  depth,
+  node,
+}: {
+  readonly depth: number
+  readonly node: NodeView
+}): ReactNode => {
   const named = node.text.length > 0 || node.desc.length > 0 || node.id.length > 0
   const classLabel = named ? shortClass(node.className) : node.className
   return (

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test"
 
-import { backupPhone, directoryOk, fileCategory, isBucket, phoneQuery, splitRelative } from "./share-path"
+import {
+  backupPhone,
+  directoryOk,
+  fileCategory,
+  isBucket,
+  phoneQuery,
+  splitRelative,
+} from "./share-path"
 
 describe("share paths", () => {
   it("keeps the directory of a nested video", () => {

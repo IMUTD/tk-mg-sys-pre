@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
 
-import type { Sql } from "postgres"
+import type { Sql, TransactionSql } from "postgres"
 
 import type { SecretCipher } from "../../lib/crypto"
 import { listDeskAccounts, readDeskQuery } from "../account-pool/desk-pool"
@@ -427,7 +427,7 @@ const loadSharePaths = async (
 }
 
 const loadCatalog = async (
-  sql: Sql,
+  sql: Sql | TransactionSql,
   deviceIds: readonly string[],
   administratorId: string | null = null,
 ): Promise<ShareDrawFile[]> => {
@@ -515,7 +515,7 @@ const drawMode = (choice: MediaChoice): "random" | "sequence" =>
   choice.draw ?? (choice.mode === "random" ? "random" : "sequence")
 
 const loadMediaFiles = async (
-  sql: Sql,
+  sql: Sql | TransactionSql,
   groupId: string,
   administratorId: string,
   choice: MediaChoice,
@@ -1232,7 +1232,7 @@ export const createDispatchRepository = (
     typeof error === "object" && error !== null && "code" in error && error["code"] === "23505"
 
   const inspectReplay = async (
-    tx: Sql,
+    tx: Sql | TransactionSql,
     groupId: string,
     taskId: string,
     choices: readonly ReplayChoice[] | null,
@@ -1253,7 +1253,7 @@ export const createDispatchRepository = (
         autoRetryLimit: number
         deviceId: string
         dispatchId: string
-        guards: unknown
+        guards: string[]
         instanceId: string | null
         instanceIndex: number | null
         chainName: string
@@ -2557,7 +2557,7 @@ export const createDispatchRepository = (
             })
             const stageAutoRetry: boolean = first.autoRetry
             const stageAutoLimit: number = first.autoRetryLimit
-            const inserted = await tx<{ id: string }[]>`
+            const inserted: readonly { id: string }[] = await tx<{ id: string }[]>`
               insert into execution_task (
                 id, group_id, requester_id, device_id, account_id, idempotency_key, fingerprint,
                 name, executor_key, parameters, status, predecessor_task_id, dispatch_item_id,
@@ -2572,8 +2572,8 @@ export const createDispatchRepository = (
                 ${legacy ? 1 : first.repeatCount}, ${stageAutoRetry}, ${stageAutoLimit},
                 ${first.chainName}
               ) on conflict (group_id, idempotency_key) do nothing returning id::text as id`
-            const existing = inserted[0]?.id
-            const resolved =
+            const existing: string | undefined = inserted[0]?.id
+            const resolved: string | undefined =
               existing ??
               (
                 await tx<{ id: string }[]>`

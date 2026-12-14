@@ -1,6 +1,7 @@
 import { App, Button, Card, Input, Select, Switch, theme } from "antd"
 import { type MutableRefObject, type ReactNode, useEffect, useId, useRef, useState } from "react"
 import { useAuth } from "../auth/auth-provider"
+import { type NasCard, readNasCards } from "../storage/nas-s3"
 import { SaveChainDialog } from "./chain-list"
 import { saveChain, updateChain, useChains } from "./chain-store"
 import {
@@ -20,7 +21,6 @@ import {
   stepText,
 } from "./rpa-api"
 import { applyScreenToParams, type DevicePoint } from "./screen-map"
-import { type NasCard, readNasCards } from "../storage/nas-s3"
 
 const fuzzyMatch = (text: string, query: string): boolean => {
   const needle = query.trim().toLowerCase()
@@ -50,9 +50,10 @@ const readRecent = (userId: string): string[] => {
 }
 
 const rememberRecent = (userId: string, code: string, known: ReadonlySet<string>): string[] => {
-  const next = [code, ...readRecent(userId).filter((item) => item !== code && known.has(item))].filter((item) =>
-    known.has(item),
-  )
+  const next = [
+    code,
+    ...readRecent(userId).filter((item) => item !== code && known.has(item)),
+  ].filter((item) => known.has(item))
   const kept = next.slice(0, 5)
   if (userId.length > 0) localStorage.setItem(recentKey(userId), JSON.stringify(kept))
   return kept
@@ -91,22 +92,19 @@ const adoptJumpWrite = (
 
 const nodeJump = (api: string): boolean => api === "JumpNodes" || api === "ClickJumpNodes"
 
-const fillJumpFields = (
-  step: ChainStep,
-): Pick<ChainStep, "params" | "scopes" | "sources"> => {
-  const defaults: Record<string, string> | null =
-    nodeJump(step.api)
-      ? {
-          ...(step.api === "ClickJumpNodes" ? { clickChance: "100" } : {}),
-          jumpWhen: "success",
-          writeOnSuccessField: "",
-          writeOnSuccessValue: "",
-          writeOnFailureField: "",
-          writeOnFailureValue: "",
-        }
-      : step.api === "CheckLive"
-        ? { jumpWhen: "off", steps: "1" }
-        : null
+const fillJumpFields = (step: ChainStep): Pick<ChainStep, "params" | "scopes" | "sources"> => {
+  const defaults: Record<string, string> | null = nodeJump(step.api)
+    ? {
+        ...(step.api === "ClickJumpNodes" ? { clickChance: "100" } : {}),
+        jumpWhen: "success",
+        writeOnSuccessField: "",
+        writeOnSuccessValue: "",
+        writeOnFailureField: "",
+        writeOnFailureValue: "",
+      }
+    : step.api === "CheckLive"
+      ? { jumpWhen: "off", steps: "1" }
+      : null
   if (defaults === null) {
     return {
       params: { ...step.params },
@@ -118,8 +116,22 @@ const fillJumpFields = (
   const scopes = { ...step.scopes }
   const sources = { ...step.sources }
   if (nodeJump(step.api)) {
-    adoptJumpWrite(params, scopes, sources, "writeOnSuccessField", "writeOnSuccessValue", "tagOnSuccess")
-    adoptJumpWrite(params, scopes, sources, "writeOnFailureField", "writeOnFailureValue", "tagOnFailure")
+    adoptJumpWrite(
+      params,
+      scopes,
+      sources,
+      "writeOnSuccessField",
+      "writeOnSuccessValue",
+      "tagOnSuccess",
+    )
+    adoptJumpWrite(
+      params,
+      scopes,
+      sources,
+      "writeOnFailureField",
+      "writeOnFailureValue",
+      "tagOnFailure",
+    )
   }
   for (const key of Object.keys(defaults)) {
     const value = defaults[key]
@@ -146,7 +158,9 @@ const retiredSources = new Set([
   "pool.video_host",
 ])
 
-const studioSeed = (chain: BehaviorChain | null): {
+const studioSeed = (
+  chain: BehaviorChain | null,
+): {
   anchorKey: AnchorKey["key"]
   anchorTable: string
   editing: EditingChain | null
@@ -155,7 +169,14 @@ const studioSeed = (chain: BehaviorChain | null): {
   steps: ChainStep[]
 } => {
   if (chain === null) {
-    return { anchorKey: "id", anchorTable: "", editing: null, nextId: 1, selectedId: null, steps: [] }
+    return {
+      anchorKey: "id",
+      anchorTable: "",
+      editing: null,
+      nextId: 1,
+      selectedId: null,
+      steps: [],
+    }
   }
   const steps = chain.steps.map((step, index) => {
     const filled = fillJumpFields(step)
@@ -165,6 +186,7 @@ const studioSeed = (chain: BehaviorChain | null): {
       guards: [...step.guards],
       id: index,
       params: filled.params,
+      remark: step.remark,
       scopes: filled.scopes,
       sources: Object.fromEntries(
         Object.entries(filled.sources).map(([key, source]) => [
@@ -237,9 +259,14 @@ export const RpaStudio = ({
   const [query, setQuery] = useState("")
   const [recent, setRecent] = useState<string[]>(() => readRecent(userId))
   const [selectedId, setSelectedId] = useState<number | null>(seed.selectedId)
-  const [editing, setEditing] = useState<EditingChain>({ id: loadedChain.id, name: loadedChain.name })
+  const [editing, setEditing] = useState<EditingChain>({
+    id: loadedChain.id,
+    name: loadedChain.name,
+  })
   const list = skills.length > 0 ? skills : skillCatalog()
-  const visible = list.filter((item) => fuzzyMatch(`${item.group} ${item.name} ${item.code}`, query))
+  const visible = list.filter((item) =>
+    fuzzyMatch(`${item.group} ${item.name} ${item.code}`, query),
+  )
   const known = new Set(list.map((item) => item.code))
   const recentSkills = recent.flatMap((code) => {
     const skill = list.find((item) => item.code === code)
@@ -247,7 +274,8 @@ export const RpaStudio = ({
   })
 
   useEffect(() => {
-    setRecent(readRecent(userId).filter((code) => known.has(code)))
+    const allowed = new Set((skills.length > 0 ? skills : skillCatalog()).map((item) => item.code))
+    setRecent(readRecent(userId).filter((code) => allowed.has(code)))
   }, [userId, skills])
   const studioRef = useRef<HTMLDivElement>(null)
   const stepListRef = useRef<HTMLDivElement>(null)
@@ -261,7 +289,9 @@ export const RpaStudio = ({
     .map((item) => `${item.api}:${item.params["useNas"] ?? ""}:${item.params["nasId"] ?? ""}`)
     .join("|")
   const [nasCards, setNasCards] = useState<readonly NasCard[]>([])
-  const [backupDirs, setBackupDirs] = useState<readonly { directory: string; name: string; nasId: string }[]>([])
+  const [backupDirs, setBackupDirs] = useState<
+    readonly { directory: string; name: string; nasId: string }[]
+  >([])
   const [nasNote, setNasNote] = useState("")
   useEffect(() => {
     if (!nasWatch.includes(":on")) return
@@ -292,12 +322,19 @@ export const RpaStudio = ({
     const loadDirs = async (): Promise<void> => {
       const lists = await Promise.all(
         cards.map(async (card) => {
-          const response = await fetch(`/api/share-nas-directories?nasId=${encodeURIComponent(card.id)}`, {
-            credentials: "same-origin",
-          })
+          const response = await fetch(
+            `/api/share-nas-directories?nasId=${encodeURIComponent(card.id)}`,
+            {
+              credentials: "same-origin",
+            },
+          )
           if (!response.ok) return []
           const body = (await response.json()) as { directories?: string[] }
-          return (body.directories ?? []).map((directory) => ({ directory, name: card.name, nasId: card.id }))
+          return (body.directories ?? []).map((directory) => ({
+            directory,
+            name: card.name,
+            nasId: card.id,
+          }))
         }),
       )
       if (!cancelled) setBackupDirs(lists.flat())
@@ -314,7 +351,7 @@ export const RpaStudio = ({
     setNextId((current) => current + 1)
     setSelectedId(id)
     setRecent(rememberRecent(userId, pick, known))
-    requestAnimationFrame(() => stepListRef.current?.scrollTo({ top: 0 }))
+    requestAnimationFrame(() => stepListRef.current?.scrollTo?.({ top: 0 }))
   }
 
   const setBackupDir = (id: number, value: string): void => {
@@ -402,7 +439,7 @@ export const RpaStudio = ({
           return item
         }
         const chance = item.api === "ClickJumpNodes" && key === "clickChance"
-        const currentChance = (item.params.clickChance ?? "").trim()
+        const currentChance = (item.params["clickChance"] ?? "").trim()
         return {
           ...item,
           params: chance
@@ -498,60 +535,60 @@ export const RpaStudio = ({
     >
       {canWrite ? (
         <>
-        {recentSkills.length === 0 ? null : (
-          <div aria-label="快速选择" className="rpa-recent">
-            {recentSkills.map((item) => (
-              <button
-                className={item.code === pick ? "rpa-recent-item active" : "rpa-recent-item"}
-                key={item.code}
-                onClick={() => setPick(item.code)}
-                type="button"
-              >
-                {item.name}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="behaviors-toolbar">
-          <Select
-            aria-label="约束数据表"
-            onChange={chooseAnchor}
-            options={[
-              { label: "不约束", value: "" },
-              { label: "账号表", value: "operation_account" },
-            ]}
-            style={{ width: 140 }}
-            value={anchorTable}
-            virtual={false}
-          />
-          {constrained ? (
+          {recentSkills.length === 0 ? null : (
+            <section aria-label="快速选择" className="rpa-recent">
+              {recentSkills.map((item) => (
+                <button
+                  className={item.code === pick ? "rpa-recent-item active" : "rpa-recent-item"}
+                  key={item.code}
+                  onClick={() => setPick(item.code)}
+                  type="button"
+                >
+                  {item.name}
+                </button>
+              ))}
+            </section>
+          )}
+          <div className="behaviors-toolbar">
             <Select
-              aria-label="约束条件"
-              onChange={(value: AnchorKey["key"]) => setAnchorKey(value)}
-              options={anchorKeys.map((item) => ({ label: item.label, value: item.key }))}
+              aria-label="约束数据表"
+              onChange={chooseAnchor}
+              options={[
+                { label: "不约束", value: "" },
+                { label: "账号表", value: "operation_account" },
+              ]}
               style={{ width: 140 }}
-              value={anchorKey}
+              value={anchorTable}
               virtual={false}
             />
-          ) : null}
-          <Button onClick={onBack}>返回</Button>
-          <Button onClick={addStep} type="primary">
-            添加步骤
-          </Button>
-          <span className="behaviors-editing">正在编辑「{editing.name}」</span>
-          <Button
-            disabled={steps.length === 0}
-            onClick={() => {
-              const ok = onTest(editing.name, steps, editing.id, editing.name)
-              if (ok) message.success("全链测试已下发")
-            }}
-          >
-            全链测试
-          </Button>
-          <Button disabled={!canSave} onClick={() => setSaving(true)}>
-            保存
-          </Button>
-        </div>
+            {constrained ? (
+              <Select
+                aria-label="约束条件"
+                onChange={(value: AnchorKey["key"]) => setAnchorKey(value)}
+                options={anchorKeys.map((item) => ({ label: item.label, value: item.key }))}
+                style={{ width: 140 }}
+                value={anchorKey}
+                virtual={false}
+              />
+            ) : null}
+            <Button onClick={onBack}>返回</Button>
+            <Button onClick={addStep} type="primary">
+              添加步骤
+            </Button>
+            <span className="behaviors-editing">正在编辑「{editing.name}」</span>
+            <Button
+              disabled={steps.length === 0}
+              onClick={() => {
+                const ok = onTest(editing.name, steps, editing.id, editing.name)
+                if (ok) message.success("全链测试已下发")
+              }}
+            >
+              全链测试
+            </Button>
+            <Button disabled={!canSave} onClick={() => setSaving(true)}>
+              保存
+            </Button>
+          </div>
         </>
       ) : (
         <p className="behaviors-meta">仅管理员可以编排并保存行为链。</p>
@@ -585,371 +622,426 @@ export const RpaStudio = ({
         {steps.length === 0 ? (
           <Card className="behaviors-empty">从左侧选择接口，再点添加步骤。</Card>
         ) : (
-        <div className="rpa-step-list" ref={stepListRef}>
-          {[...steps].map((item, index) => ({ index, item })).reverse().map(({ index, item }) => {
-            const backupNas =
-              item.api === "ExportAndroidContainer" ||
-              item.api === "DeleteExtraBackup" ||
-              item.api === "ImportPitBackup"
-            return (
-            <Card
-              className={item.id === selectedId ? "rpa-step rpa-step-on" : "rpa-step"}
-              key={item.id}
-              onClick={() => setSelectedId(item.id)}
-              size="small"
-              title={`${index + 1}. ${stepText(item)}`}
-            >
-              <div className="rpa-step-params">
-                {(() => {
-                  const paramKeys = Object.keys(item.params)
-                  const nasSkill =
-                    backupNas || item.api === "UploadPitImage" || item.api === "UploadPitVideo"
-                  if (nasSkill && !paramKeys.includes("useNas")) paramKeys.push("useNas")
-                  if (nasSkill && !paramKeys.includes("nasId")) paramKeys.push("nasId")
-                  return paramKeys.filter((key) => key !== "nasKey")
-                })().map((key) => {
-                  const external = item.scopes[key] === "external"
-                  const jumpLocked =
-                    ((nodeJump(item.api) || item.api === "CheckLive") &&
-                      (key === "steps" || key === "jumpWhen")) ||
-                    (nodeJump(item.api) &&
-                      (key === "tagOnSuccess" ||
-                        key === "tagOnFailure" ||
-                        key === "writeOnSuccessField" ||
-                        key === "writeOnSuccessValue" ||
-                        key === "writeOnFailureField" ||
-                        key === "writeOnFailureValue"))
-                  const writeSide =
-                    nodeJump(item.api) && key === "writeOnSuccessField"
-                      ? "成功写回"
-                      : nodeJump(item.api) && key === "writeOnFailureField"
-                        ? "失败写回"
-                        : ""
-                  const writeValueKey =
-                    key === "writeOnSuccessField"
-                      ? "writeOnSuccessValue"
-                      : key === "writeOnFailureField"
-                        ? "writeOnFailureValue"
-                        : ""
-                  if (
-                    nodeJump(item.api) &&
-                    (key === "writeOnSuccessValue" || key === "writeOnFailureValue")
-                  ) {
-                    return null
-                  }
-                  const jumpOn = item.params["jumpWhen"] !== "off"
-                  const jumpMode = item.params["jumpWhen"] === "failure" ? "failure" : "success"
-                  const swipeRepeat = item.api === "SwipeNode" && item.params["repeatMode"] === "random" ? "random" : item.api === "SwipeNode" ? "fixed" : ""
-                  if (swipeRepeat === "fixed" && (key === "repeatMin" || key === "repeatMax")) return null
-                  if (swipeRepeat === "random" && key === "repeatCount") return null
-                  const nasOn = item.params["useNas"] === "on"
-                  if ((key === "图片ID" || key === "视频ID") && nasOn) return null
-                  if (key === "nasDir") return null
-                  if ((key === "nasKey" || key === "nasId") && !nasOn) return null
-                  const nasBucket =
-                    item.api === "UploadPitImage"
-                      ? "pictures"
-                      : item.api === "UploadPitVideo"
-                        ? "videos"
-                        : "backup"
-                  const nasChoices = nasCards.filter((card) => card.bucket === nasBucket)
-                  const requestedNas = item.params["nasId"] ?? ""
-                  return (
-                    <div className={writeSide.length > 0 ? "rpa-param rpa-write" : "rpa-param"} key={key}>
-                      {(nodeJump(item.api) || item.api === "CheckLive") &&
-                      key === "jumpWhen" ? (
-                        <div className="rpa-source">
-                          <span className="rpa-source-label">启动跳跃</span>
-                          <Switch
-                            aria-label={`${item.api}-启动跳跃`}
-                            checked={jumpOn}
-                            onChange={(on) => patchStep(item.id, key, on ? jumpMode : "off")}
-                            size="small"
-                          />
-                          <Select<string>
-                            aria-label={`${item.api}-跳跃时机`}
-                            disabled={!jumpOn}
-                            onChange={(mode) => patchStep(item.id, key, mode)}
-                            options={[
-                              { label: "成功时跳跃", value: "success" },
-                              { label: "失败时跳跃", value: "failure" },
-                            ]}
-                            value={jumpMode}
-                            virtual={false}
-                          />
-                        </div>
-                      ) : writeSide.length > 0 ? (
-                        <div className="rpa-source">
-                          <span className="rpa-source-label">{writeSide}</span>
-                          <Select<string>
-                            aria-label={`${item.api}-${writeSide}字段`}
-                            classNames={{ popup: { root: "rpa-write-menu" } }}
-                            listHeight={360}
-                            onChange={(field) => setWrite(item.id, key, writeValueKey, field)}
-                            options={writeFieldOptions}
-                            popupMatchSelectWidth={false}
-                            value={item.params[key] ?? ""}
-                            virtual={false}
-                          />
-                          <Input
-                            aria-label={`${item.api}-${writeSide}值`}
-                            disabled={(item.params[key] ?? "") === ""}
-                            onChange={(event) => patchStep(item.id, writeValueKey, event.target.value)}
-                            placeholder={(item.params[key] ?? "") === "" ? "" : "写回值"}
-                            value={item.params[writeValueKey] ?? ""}
-                          />
-                          <Switch
-                            aria-label={`${item.api}-${key}-范围`}
-                            checked
-                            checkedChildren="内部"
-                            disabled
-                            size="small"
-                            unCheckedChildren="外部"
-                          />
-                        </div>
-                      ) : item.api === "SwipeNode" && key === "repeatMode" ? (
-                        <div className="rpa-source">
-                          <span className="rpa-source-label">次数</span>
-                          <Select<string>
-                            aria-label="SwipeNode-次数"
-                            onChange={(value) => patchStep(item.id, key, value)}
-                            options={[
-                              { label: "固定次数", value: "fixed" },
-                              { label: "随机次数", value: "random" },
-                            ]}
-                            value={swipeRepeat}
-                            virtual={false}
-                          />
-                        </div>
-                      ) : key === "useNas" ? (
-                        <div className="rpa-source">
-                          <span className="rpa-source-label">联通 NAS</span>
-                          <Switch
-                            aria-label={`${item.api}-联通 NAS`}
-                            checked={nasOn}
-                            onChange={(on) => patchStep(item.id, key, on ? "on" : "off")}
-                            size="small"
-                          />
-                          {nasOn && nasNote.length > 0 ? <span>{nasNote}</span> : null}
-                        </div>
-                      ) : key === "nasId" && backupNas ? (
-                        <Select<string>
-                          aria-label={`${item.api}-目录`}
-                          onChange={(value) => setBackupDir(item.id, value)}
-                          options={backupDirs.map((dir) => ({
-                            label: `${dir.name} · ${dir.directory}`,
-                            value: `${dir.nasId}/${dir.directory}`,
-                          }))}
-                          placeholder="选择目录"
-                          value={
-                            backupDirs.some(
-                              (dir) => dir.nasId === requestedNas && dir.directory === (item.params["nasDir"] ?? ""),
-                            )
-                              ? `${requestedNas}/${item.params["nasDir"] ?? ""}`
-                              : null
-                          }
-                          virtual={false}
-                        />
-                      ) : key === "nasId" ? (
-                        <Select<string>
-                          aria-label={`${item.api}-NAS`}
-                          onChange={(value) => patchStep(item.id, key, value)}
-                          options={nasChoices.map((card) => ({ label: `${card.name} · ${card.bucket}`, value: card.id }))}
-                          placeholder="选择 NAS"
-                          value={nasChoices.some((card) => card.id === requestedNas) ? requestedNas : null}
-                          virtual={false}
-                        />
-                      ) : key === "nasKey" ? null : !external &&
-                        (apiByCode(item.api)?.options?.length ?? 0) > 0 &&
-                        key === "code" ? (
-                        <div className="rpa-source">
-                          <span className="rpa-source-label">
-                            {paramLabel(apiByCode(item.api), key)}
-                          </span>
-                          <Select<string>
-                            aria-label={`${item.api}-${key}`}
-                            onChange={(value) => patchStep(item.id, key, value)}
-                            optionFilterProp="label"
-                            options={groupedSkillOptions(
-                              apiByCode(item.api)?.options ?? [],
-                              item.params[key] ?? "",
-                            )}
-                            placeholder="选择按键"
-                            popupMatchSelectWidth={false}
-                            showSearch
-                            value={item.params[key] || null}
-                            virtual={false}
-                          />
-                        </div>
-                      ) : external && item.api === "ClickJumpNodes" && key === "clickChance" ? (
-                        <div className="rpa-source">
-                          <span className="rpa-source-label">
-                            {paramLabel(apiByCode(item.api), key)}
-                          </span>
-                          <span aria-label={`${item.api}-${key}-来源`} className="rpa-chance-pill">
-                            外部概率
-                          </span>
-                        </div>
-                      ) : external ? (
-                        <label className="rpa-source" htmlFor={`${studioId}-${item.id}-${key}`}>
-                          <span className="rpa-source-label">
-                            {paramLabel(apiByCode(item.api), key)}
-                          </span>
-                          <Select<string>
-                            aria-label={`${item.api}-${key}-来源`}
-                            id={`${studioId}-${item.id}-${key}`}
-                            onChange={(source) => setSource(item.id, key, source)}
-                            optionRender={(option) =>
-                              String(option.value ?? "").startsWith("account.") ? (
-                                <span style={{ color: token.colorPrimary }}>{option.label}</span>
-                              ) : (
-                                <span>{option.label}</span>
-                              )
-                            }
-                            options={(item.api === "SendText" && key === "text"
-                              ? [...anchorFields, { label: "文本池", source: "pool.text" }]
-                              : anchorFields
-                            ).map((field) => ({
-                              label: field.label,
-                              value: field.source,
-                            }))}
-                            placeholder="选择字段"
-                            value={item.sources?.[key] || null}
-                            virtual={false}
-                          />
-                        </label>
-                      ) : (
-                        <Input
-                          addonBefore={paramLabel(apiByCode(item.api), key)}
-                          aria-label={`${item.api}-${key}`}
-                          onChange={(event) => patchStep(item.id, key, event.target.value)}
-                          placeholder={
-                            item.api === "DeleteExtraBackup" && key === "backupName"
-                              ? "留空则用当前坑位的云机名"
+          <div className="rpa-step-list" ref={stepListRef}>
+            {[...steps]
+              .map((item, index) => ({ index, item }))
+              .reverse()
+              .map(({ index, item }) => {
+                const backupNas =
+                  item.api === "ExportAndroidContainer" ||
+                  item.api === "DeleteExtraBackup" ||
+                  item.api === "ImportPitBackup"
+                return (
+                  <Card
+                    className={item.id === selectedId ? "rpa-step rpa-step-on" : "rpa-step"}
+                    key={item.id}
+                    onClick={() => setSelectedId(item.id)}
+                    size="small"
+                    title={`${index + 1}. ${stepText(item)}`}
+                  >
+                    <div className="rpa-step-params">
+                      {(() => {
+                        const paramKeys = Object.keys(item.params)
+                        const nasSkill =
+                          backupNas ||
+                          item.api === "UploadPitImage" ||
+                          item.api === "UploadPitVideo"
+                        if (nasSkill && !paramKeys.includes("useNas")) paramKeys.push("useNas")
+                        if (nasSkill && !paramKeys.includes("nasId")) paramKeys.push("nasId")
+                        return paramKeys.filter((key) => key !== "nasKey")
+                      })().map((key) => {
+                        const external = item.scopes[key] === "external"
+                        const jumpLocked =
+                          ((nodeJump(item.api) || item.api === "CheckLive") &&
+                            (key === "steps" || key === "jumpWhen")) ||
+                          (nodeJump(item.api) &&
+                            (key === "tagOnSuccess" ||
+                              key === "tagOnFailure" ||
+                              key === "writeOnSuccessField" ||
+                              key === "writeOnSuccessValue" ||
+                              key === "writeOnFailureField" ||
+                              key === "writeOnFailureValue"))
+                        const writeSide =
+                          nodeJump(item.api) && key === "writeOnSuccessField"
+                            ? "成功写回"
+                            : nodeJump(item.api) && key === "writeOnFailureField"
+                              ? "失败写回"
                               : ""
-                          }
-                          value={item.params[key]}
+                        const writeValueKey =
+                          key === "writeOnSuccessField"
+                            ? "writeOnSuccessValue"
+                            : key === "writeOnFailureField"
+                              ? "writeOnFailureValue"
+                              : ""
+                        if (
+                          nodeJump(item.api) &&
+                          (key === "writeOnSuccessValue" || key === "writeOnFailureValue")
+                        ) {
+                          return null
+                        }
+                        const jumpOn = item.params["jumpWhen"] !== "off"
+                        const jumpMode =
+                          item.params["jumpWhen"] === "failure" ? "failure" : "success"
+                        const swipeRepeat =
+                          item.api === "SwipeNode" && item.params["repeatMode"] === "random"
+                            ? "random"
+                            : item.api === "SwipeNode"
+                              ? "fixed"
+                              : ""
+                        if (swipeRepeat === "fixed" && (key === "repeatMin" || key === "repeatMax"))
+                          return null
+                        if (swipeRepeat === "random" && key === "repeatCount") return null
+                        const nasOn = item.params["useNas"] === "on"
+                        if ((key === "图片ID" || key === "视频ID") && nasOn) return null
+                        if (key === "nasDir") return null
+                        if ((key === "nasKey" || key === "nasId") && !nasOn) return null
+                        const nasBucket =
+                          item.api === "UploadPitImage"
+                            ? "pictures"
+                            : item.api === "UploadPitVideo"
+                              ? "videos"
+                              : "backup"
+                        const nasChoices = nasCards.filter((card) => card.bucket === nasBucket)
+                        const requestedNas = item.params["nasId"] ?? ""
+                        return (
+                          <div
+                            className={writeSide.length > 0 ? "rpa-param rpa-write" : "rpa-param"}
+                            key={key}
+                          >
+                            {(nodeJump(item.api) || item.api === "CheckLive") &&
+                            key === "jumpWhen" ? (
+                              <div className="rpa-source">
+                                <span className="rpa-source-label">启动跳跃</span>
+                                <Switch
+                                  aria-label={`${item.api}-启动跳跃`}
+                                  checked={jumpOn}
+                                  onChange={(on) => patchStep(item.id, key, on ? jumpMode : "off")}
+                                  size="small"
+                                />
+                                <Select<string>
+                                  aria-label={`${item.api}-跳跃时机`}
+                                  disabled={!jumpOn}
+                                  onChange={(mode) => patchStep(item.id, key, mode)}
+                                  options={[
+                                    { label: "成功时跳跃", value: "success" },
+                                    { label: "失败时跳跃", value: "failure" },
+                                  ]}
+                                  value={jumpMode}
+                                  virtual={false}
+                                />
+                              </div>
+                            ) : writeSide.length > 0 ? (
+                              <div className="rpa-source">
+                                <span className="rpa-source-label">{writeSide}</span>
+                                <Select<string>
+                                  aria-label={`${item.api}-${writeSide}字段`}
+                                  classNames={{ popup: { root: "rpa-write-menu" } }}
+                                  listHeight={360}
+                                  onChange={(field) => setWrite(item.id, key, writeValueKey, field)}
+                                  options={writeFieldOptions}
+                                  popupMatchSelectWidth={false}
+                                  value={item.params[key] ?? ""}
+                                  virtual={false}
+                                />
+                                <Input
+                                  aria-label={`${item.api}-${writeSide}值`}
+                                  disabled={(item.params[key] ?? "") === ""}
+                                  onChange={(event) =>
+                                    patchStep(item.id, writeValueKey, event.target.value)
+                                  }
+                                  placeholder={(item.params[key] ?? "") === "" ? "" : "写回值"}
+                                  value={item.params[writeValueKey] ?? ""}
+                                />
+                                <Switch
+                                  aria-label={`${item.api}-${key}-范围`}
+                                  checked
+                                  checkedChildren="内部"
+                                  disabled
+                                  size="small"
+                                  unCheckedChildren="外部"
+                                />
+                              </div>
+                            ) : item.api === "SwipeNode" && key === "repeatMode" ? (
+                              <div className="rpa-source">
+                                <span className="rpa-source-label">次数</span>
+                                <Select<string>
+                                  aria-label="SwipeNode-次数"
+                                  onChange={(value) => patchStep(item.id, key, value)}
+                                  options={[
+                                    { label: "固定次数", value: "fixed" },
+                                    { label: "随机次数", value: "random" },
+                                  ]}
+                                  value={swipeRepeat}
+                                  virtual={false}
+                                />
+                              </div>
+                            ) : key === "useNas" ? (
+                              <div className="rpa-source">
+                                <span className="rpa-source-label">联通 NAS</span>
+                                <Switch
+                                  aria-label={`${item.api}-联通 NAS`}
+                                  checked={nasOn}
+                                  onChange={(on) => patchStep(item.id, key, on ? "on" : "off")}
+                                  size="small"
+                                />
+                                {nasOn && nasNote.length > 0 ? <span>{nasNote}</span> : null}
+                              </div>
+                            ) : key === "nasId" && backupNas ? (
+                              <Select<string>
+                                aria-label={`${item.api}-目录`}
+                                onChange={(value) => setBackupDir(item.id, value)}
+                                options={backupDirs.map((dir) => ({
+                                  label: `${dir.name} · ${dir.directory}`,
+                                  value: `${dir.nasId}/${dir.directory}`,
+                                }))}
+                                placeholder="选择目录"
+                                value={
+                                  backupDirs.some(
+                                    (dir) =>
+                                      dir.nasId === requestedNas &&
+                                      dir.directory === (item.params["nasDir"] ?? ""),
+                                  )
+                                    ? `${requestedNas}/${item.params["nasDir"] ?? ""}`
+                                    : null
+                                }
+                                virtual={false}
+                              />
+                            ) : key === "nasId" ? (
+                              <Select<string>
+                                aria-label={`${item.api}-NAS`}
+                                onChange={(value) => patchStep(item.id, key, value)}
+                                options={nasChoices.map((card) => ({
+                                  label: `${card.name} · ${card.bucket}`,
+                                  value: card.id,
+                                }))}
+                                placeholder="选择 NAS"
+                                value={
+                                  nasChoices.some((card) => card.id === requestedNas)
+                                    ? requestedNas
+                                    : null
+                                }
+                                virtual={false}
+                              />
+                            ) : key === "nasKey" ? null : !external &&
+                              (apiByCode(item.api)?.options?.length ?? 0) > 0 &&
+                              key === "code" ? (
+                              <div className="rpa-source">
+                                <span className="rpa-source-label">
+                                  {paramLabel(apiByCode(item.api), key)}
+                                </span>
+                                <Select<string>
+                                  aria-label={`${item.api}-${key}`}
+                                  onChange={(value) => patchStep(item.id, key, value)}
+                                  optionFilterProp="label"
+                                  options={groupedSkillOptions(
+                                    apiByCode(item.api)?.options ?? [],
+                                    item.params[key] ?? "",
+                                  )}
+                                  placeholder="选择按键"
+                                  popupMatchSelectWidth={false}
+                                  showSearch
+                                  value={item.params[key] || null}
+                                  virtual={false}
+                                />
+                              </div>
+                            ) : external &&
+                              item.api === "ClickJumpNodes" &&
+                              key === "clickChance" ? (
+                              <div className="rpa-source">
+                                <span className="rpa-source-label">
+                                  {paramLabel(apiByCode(item.api), key)}
+                                </span>
+                                <span
+                                  aria-label={`${item.api}-${key}-来源`}
+                                  className="rpa-chance-pill"
+                                  role="note"
+                                >
+                                  外部概率
+                                </span>
+                              </div>
+                            ) : external ? (
+                              <label
+                                className="rpa-source"
+                                htmlFor={`${studioId}-${item.id}-${key}`}
+                              >
+                                <span className="rpa-source-label">
+                                  {paramLabel(apiByCode(item.api), key)}
+                                </span>
+                                <Select<string>
+                                  aria-label={`${item.api}-${key}-来源`}
+                                  id={`${studioId}-${item.id}-${key}`}
+                                  onChange={(source) => setSource(item.id, key, source)}
+                                  optionRender={(option) =>
+                                    String(option.value ?? "").startsWith("account.") ? (
+                                      <span style={{ color: token.colorPrimary }}>
+                                        {option.label}
+                                      </span>
+                                    ) : (
+                                      <span>{option.label}</span>
+                                    )
+                                  }
+                                  options={(item.api === "SendText" && key === "text"
+                                    ? [...anchorFields, { label: "文本池", source: "pool.text" }]
+                                    : anchorFields
+                                  ).map((field) => ({
+                                    label: field.label,
+                                    value: field.source,
+                                  }))}
+                                  placeholder="选择字段"
+                                  value={item.sources?.[key] || null}
+                                  virtual={false}
+                                />
+                              </label>
+                            ) : (
+                              <Input
+                                addonBefore={paramLabel(apiByCode(item.api), key)}
+                                aria-label={`${item.api}-${key}`}
+                                onChange={(event) => patchStep(item.id, key, event.target.value)}
+                                placeholder={
+                                  item.api === "DeleteExtraBackup" && key === "backupName"
+                                    ? "留空则用当前坑位的云机名"
+                                    : ""
+                                }
+                                value={item.params[key]}
+                              />
+                            )}
+                            {key === "jumpWhen" ||
+                            key === "useNas" ||
+                            key === "nasId" ||
+                            key === "nasDir" ||
+                            key === "nasKey" ||
+                            writeSide.length > 0 ? null : (
+                              <Switch
+                                aria-label={`${item.api}-${key}-范围`}
+                                checked={!external}
+                                checkedChildren="内部"
+                                disabled={jumpLocked}
+                                onChange={(internal) => setScope(item.id, key, internal)}
+                                size="small"
+                                unCheckedChildren="外部"
+                              />
+                            )}
+                          </div>
+                        )
+                      })}
+                      <div className="rpa-delay">
+                        <Input
+                          addonAfter="毫秒"
+                          addonBefore="延时"
+                          aria-label={`${item.api}-延时`}
+                          onChange={(event) => setDelay(item.id, event.target.value)}
+                          value={item.delayMs > 0 ? String(item.delayMs) : ""}
                         />
-                      )}
-                      {key === "jumpWhen" || key === "useNas" || key === "nasId" || key === "nasDir" || key === "nasKey" || writeSide.length > 0 ? null : (
-                        <Switch
-                          aria-label={`${item.api}-${key}-范围`}
-                          checked={!external}
-                          checkedChildren="内部"
-                          disabled={jumpLocked}
-                          onChange={(internal) => setScope(item.id, key, internal)}
-                          size="small"
-                          unCheckedChildren="外部"
+                      </div>
+                      <div className="rpa-guards">
+                        <span>守护</span>
+                        <label htmlFor={`${studioId}-${item.id}-ad`}>
+                          <Switch
+                            aria-label={`${item.api}-广告通过`}
+                            id={`${studioId}-${item.id}-ad`}
+                            checked={(item.guards ?? []).includes("ad")}
+                            onChange={(on) => setGuard(item.id, "ad", on)}
+                            size="small"
+                          />
+                          广告通过
+                        </label>
+                        <label htmlFor={`${studioId}-${item.id}-transcode`}>
+                          <Switch
+                            aria-label={`${item.api}-转码通过`}
+                            id={`${studioId}-${item.id}-transcode`}
+                            checked={(item.guards ?? []).includes("transcode")}
+                            onChange={(on) => setGuard(item.id, "transcode", on)}
+                            size="small"
+                          />
+                          转码通过
+                        </label>
+                      </div>
+                      <div className="rpa-delay rpa-remark">
+                        <Input
+                          addonBefore="备注"
+                          aria-label={`${item.api}-备注`}
+                          disabled={!canWrite}
+                          maxLength={40}
+                          onChange={(event) => setRemark(item.id, event.target.value)}
+                          placeholder="给这一步起个短名字"
+                          value={item.remark ?? ""}
                         />
-                      )}
+                        <span className="rpa-remark-hint">
+                          这个名字会进日志，也会用作新增任务里的调节条。
+                        </span>
+                      </div>
+                      {canWrite || item.api === "ArrangeNodes" ? (
+                        <div className="rpa-step-actions">
+                          {item.api === "ArrangeNodes" ? (
+                            <Button
+                              aria-label="ArrangeNodes-映射"
+                              onClick={() => {
+                                setSelectedId(item.id)
+                                if (mapped) {
+                                  onClearMap()
+                                  message.info("已取消画面上的范围")
+                                  return
+                                }
+                                message.info(onMapNodes())
+                              }}
+                              size="small"
+                            >
+                              {mapped ? "取消映射" : "映射"}
+                            </Button>
+                          ) : null}
+                          {canWrite ? (
+                            <>
+                              <Button
+                                aria-label={`${item.api}-单步测试`}
+                                onClick={() => {
+                                  setSelectedId(item.id)
+                                  const ok = onTest(
+                                    stepText(item),
+                                    [item],
+                                    editing.id,
+                                    editing.name,
+                                  )
+                                  if (ok) message.success("已下发单步测试")
+                                }}
+                                size="small"
+                                type="primary"
+                              >
+                                测试
+                              </Button>
+                              <Button
+                                disabled={index === steps.length - 1}
+                                onClick={() => move(item.id, 1)}
+                                size="small"
+                              >
+                                上移
+                              </Button>
+                              <Button
+                                disabled={index === 0}
+                                onClick={() => move(item.id, -1)}
+                                size="small"
+                              >
+                                下移
+                              </Button>
+                              <Button
+                                danger
+                                onClick={() => {
+                                  setSteps((current) =>
+                                    current.filter((step) => step.id !== item.id),
+                                  )
+                                }}
+                                size="small"
+                              >
+                                删除
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
-                  )
-                })}
-                <div className="rpa-delay">
-                  <Input
-                    addonAfter="毫秒"
-                    addonBefore="延时"
-                    aria-label={`${item.api}-延时`}
-                    onChange={(event) => setDelay(item.id, event.target.value)}
-                    value={item.delayMs > 0 ? String(item.delayMs) : ""}
-                  />
-                </div>
-                <div className="rpa-guards">
-                  <span>守护</span>
-                  <label htmlFor={`${studioId}-${item.id}-ad`}>
-                    <Switch
-                      aria-label={`${item.api}-广告通过`}
-                      id={`${studioId}-${item.id}-ad`}
-                      checked={(item.guards ?? []).includes("ad")}
-                      onChange={(on) => setGuard(item.id, "ad", on)}
-                      size="small"
-                    />
-                    广告通过
-                  </label>
-                  <label htmlFor={`${studioId}-${item.id}-transcode`}>
-                    <Switch
-                      aria-label={`${item.api}-转码通过`}
-                      id={`${studioId}-${item.id}-transcode`}
-                      checked={(item.guards ?? []).includes("transcode")}
-                      onChange={(on) => setGuard(item.id, "transcode", on)}
-                      size="small"
-                    />
-                    转码通过
-                  </label>
-                </div>
-                <div className="rpa-delay rpa-remark">
-                  <Input
-                    addonBefore="备注"
-                    aria-label={`${item.api}-备注`}
-                    disabled={!canWrite}
-                    maxLength={40}
-                    onChange={(event) => setRemark(item.id, event.target.value)}
-                    placeholder="给这一步起个短名字"
-                    value={item.remark ?? ""}
-                  />
-                  <span className="rpa-remark-hint">这个名字会进日志，也会用作新增任务里的调节条。</span>
-                </div>
-                {canWrite || item.api === "ArrangeNodes" ? (
-                  <div className="rpa-step-actions">
-                    {item.api === "ArrangeNodes" ? (
-                      <Button
-                        aria-label="ArrangeNodes-映射"
-                        onClick={() => {
-                          setSelectedId(item.id)
-                          if (mapped) {
-                            onClearMap()
-                            message.info("已取消画面上的范围")
-                            return
-                          }
-                          message.info(onMapNodes())
-                        }}
-                        size="small"
-                      >
-                        {mapped ? "取消映射" : "映射"}
-                      </Button>
-                    ) : null}
-                    {canWrite ? (
-                      <>
-                        <Button
-                          aria-label={`${item.api}-单步测试`}
-                          onClick={() => {
-                            setSelectedId(item.id)
-                            const ok = onTest(stepText(item), [item], editing.id, editing.name)
-                            if (ok) message.success("已下发单步测试")
-                          }}
-                          size="small"
-                          type="primary"
-                        >
-                          测试
-                        </Button>
-                        <Button
-                          disabled={index === steps.length - 1}
-                          onClick={() => move(item.id, 1)}
-                          size="small"
-                        >
-                          上移
-                        </Button>
-                        <Button disabled={index === 0} onClick={() => move(item.id, -1)} size="small">
-                          下移
-                        </Button>
-                        <Button
-                          danger
-                          onClick={() => {
-                            setSteps((current) => current.filter((step) => step.id !== item.id))
-                          }}
-                          size="small"
-                        >
-                          删除
-                        </Button>
-                      </>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            </Card>
-            )
-          })}
-        </div>
+                  </Card>
+                )
+              })}
+          </div>
         )}
       </div>
       {saving ? (
@@ -964,7 +1056,9 @@ export const RpaStudio = ({
               message.error("名称已存在")
               return
             }
-            const anchor = constrained ? { key: anchorKey, table: "operation_account" as const } : null
+            const anchor = constrained
+              ? { key: anchorKey, table: "operation_account" as const }
+              : null
             const stepsToSave = publishChainSteps(steps)
             const request = renamed
               ? saveChain(loadedChain.origin, trimmed, stepsToSave, anchor)

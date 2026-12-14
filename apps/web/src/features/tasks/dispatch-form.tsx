@@ -132,8 +132,8 @@ export const DispatchForm = ({ groupId, onCancel, onCreated }: DispatchFormProps
   const chanceSteps = stages.flatMap((stage) =>
     stage.steps.flatMap((step, sequence) =>
       step.api === "ClickJumpNodes" &&
-      step.scopes.clickChance === "external" &&
-      step.sources.clickChance === "chance.external"
+      step.scopes["clickChance"] === "external" &&
+      step.sources["clickChance"] === "chance.external"
         ? [
             {
               chainName: stage.chainName,
@@ -148,8 +148,8 @@ export const DispatchForm = ({ groupId, onCancel, onCreated }: DispatchFormProps
   const textSteps = stages.flatMap((stage) =>
     stage.steps.flatMap((step, sequence) =>
       step.api === "SendText" &&
-      step.scopes.text === "external" &&
-      step.sources.text === "pool.text"
+      step.scopes["text"] === "external" &&
+      step.sources["text"] === "pool.text"
         ? [
             {
               chainName: stage.chainName,
@@ -365,7 +365,15 @@ export const DispatchForm = ({ groupId, onCancel, onCreated }: DispatchFormProps
               ),
             }
           : {}),
-        repeats: stages.flatMap((stage) => {
+        repeats: stages.flatMap<
+          | { readonly count: number; readonly mode: "fixed"; readonly stage: number }
+          | {
+              readonly max: number
+              readonly min: number
+              readonly mode: "range"
+              readonly stage: number
+            }
+        >((stage) => {
           const draft = repeatDraft(stage.position)
           if (draft.mode === "range") {
             const min = parseCount(draft.min)
@@ -745,7 +753,7 @@ export const DispatchForm = ({ groupId, onCancel, onCreated }: DispatchFormProps
                       <span className="dispatch-chance-value">{value}%</span>
                     </div>
                     <Slider
-                      aria-label={`${item.chainName}第 ${item.sequence + 1} 步点击概率`}
+                      ariaLabelForHandle={`${item.chainName}第 ${item.sequence + 1} 步点击概率`}
                       max={100}
                       min={0}
                       onChange={(next) => setChances((current) => ({ ...current, [key]: next }))}

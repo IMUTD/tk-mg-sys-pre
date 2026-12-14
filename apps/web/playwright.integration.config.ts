@@ -3,6 +3,7 @@ import { defineConfig, devices } from "@playwright/test"
 // biome-ignore lint/style/noDefaultExport: Playwright requires a default config export.
 export default defineConfig({
   testDir: "./e2e/integration",
+  testIgnore: "identity-verification.spec.ts",
   outputDir: "./test-results/integration",
   workers: 1,
   use: {

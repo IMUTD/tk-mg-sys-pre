@@ -641,6 +641,7 @@ export const registerDispatchRoutes = (
     if (created.kind === "media_required" || created.kind === "media_empty") {
       return context.json({ error: created.kind, mediaKind: created.mediaKind }, 400)
     }
+    if (created.kind !== "created") return context.json({ error: "invalid_dispatch_request" }, 400)
     await writeAuditEvent(auditRepository, {
       action: "dispatch.create",
       actorId: authorization.principal.userId,

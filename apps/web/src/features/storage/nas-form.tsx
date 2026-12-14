@@ -99,7 +99,13 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
   const saveDraft = async (): Promise<void> => {
     if (draft === null) return
     const password = draft.password.length > 0 ? draft.password : draft.savedPassword
-    if (draft.name.trim().length === 0 || draft.loginUrl.trim().length === 0 || draft.username.trim().length === 0 || password.length === 0 || !/^[a-z0-9-]{3,63}$/.test(draft.bucket.trim())) {
+    if (
+      draft.name.trim().length === 0 ||
+      draft.loginUrl.trim().length === 0 ||
+      draft.username.trim().length === 0 ||
+      password.length === 0 ||
+      !/^[a-z0-9-]{3,63}$/.test(draft.bucket.trim())
+    ) {
       message.error("名称、地址、用户名、密码、目录都要填")
       return
     }
@@ -127,7 +133,13 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
     if (draft === null) return
     const password = draft.password.length > 0 ? draft.password : draft.savedPassword
     setBusy(true)
-    const result = await probeNasLogin(draft.loginUrl, draft.username, password, draft.bucket, prefix)
+    const result = await probeNasLogin(
+      draft.loginUrl,
+      draft.username,
+      password,
+      draft.bucket,
+      prefix,
+    )
     setBusy(false)
     if (result.ok) {
       setDraft({
@@ -143,7 +155,13 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
 
   const testCard = async (card: NasCard): Promise<void> => {
     setBusy(true)
-    const result = await probeNasLogin(s3Address(card), card.username, card.password, card.bucket, card.prefix || prefix)
+    const result = await probeNasLogin(
+      s3Address(card),
+      card.username,
+      card.password,
+      card.bucket,
+      card.prefix || prefix,
+    )
     setBusy(false)
     if (!result.ok) {
       message.error(result.message)
@@ -152,7 +170,11 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
     message.success(result.message)
     const address = result.endpoint.length > 0 ? result.endpoint : s3Address(card)
     if (result.endpoint === card.endpoint && address === card.loginUrl) return
-    await persist(items.map((item) => (item.id === card.id ? { ...item, endpoint: address, loginUrl: address } : item)))
+    await persist(
+      items.map((item) =>
+        item.id === card.id ? { ...item, endpoint: address, loginUrl: address } : item,
+      ),
+    )
   }
 
   const removeCard = (card: NasCard): void => {
@@ -169,7 +191,11 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
     <>
       {canWrite ? (
         <div className="storage-nas-add">
-          <Button icon={<PlusOutlined aria-hidden />} onClick={() => setDraft(emptyDraft())} type="primary">
+          <Button
+            icon={<PlusOutlined aria-hidden />}
+            onClick={() => setDraft(emptyDraft())}
+            type="primary"
+          >
             新增
           </Button>
         </div>
@@ -185,7 +211,12 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
                 canWrite || canDelete ? (
                   <Space size={0}>
                     {canWrite ? (
-                      <Button icon={<EditOutlined aria-hidden />} onClick={() => setDraft(draftFrom(item))} size="small" type="link">
+                      <Button
+                        icon={<EditOutlined aria-hidden />}
+                        onClick={() => setDraft(draftFrom(item))}
+                        size="small"
+                        type="link"
+                      >
                         编辑
                       </Button>
                     ) : null}
@@ -201,7 +232,9 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
               title={item.name}
             >
               <p className="storage-endpoint">{s3Address(item)}</p>
-              <p className="storage-meta">{item.username} · {item.bucket}</p>
+              <p className="storage-meta">
+                {item.username} · {item.bucket}
+              </p>
               <Space className="storage-card-actions" wrap>
                 <Button disabled={busy} onClick={() => void testCard(item)}>
                   联通测试

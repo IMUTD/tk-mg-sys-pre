@@ -30,12 +30,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const requestInfo = async (input: RequestInfo | URL, init?: RequestInit) => ({
+  body:
+    init?.body === undefined && input instanceof Request
+      ? await input.clone().text()
+      : String(init?.body ?? ""),
+  method: init?.method ?? (input instanceof Request ? input.method : "GET"),
+  path: new URL(input instanceof Request ? input.url : String(input), "http://localhost").pathname,
+})
+
 describe("TaskChainList", () => {
   it("shows an empty state", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const path = String(input)
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { path } = await requestInfo(input, init)
         if (path === "/api/behavior-chains") return Response.json(chains)
         if (path === "/api/task-chains") return Response.json([])
         throw new Error(path)
@@ -52,14 +61,14 @@ describe("TaskChainList", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
+        const { body, method, path } = await requestInfo(input, init)
         if (path === "/api/behavior-chains") return Response.json(chains)
-        if (path === "/api/task-chains" && init?.method === "POST") {
-          bodies.push(JSON.parse(String(init.body)))
+        if (path === "/api/task-chains" && method === "POST") {
+          bodies.push(JSON.parse(body))
           return Response.json({ id: "tc-1", name: "早班", stages: [] }, { status: 201 })
         }
         if (path === "/api/task-chains") return Response.json([])
-        throw new Error(`${init?.method ?? "GET"} ${path}`)
+        throw new Error(`${method} ${path}`)
       }),
     )
     await loadChains()
@@ -71,7 +80,7 @@ describe("TaskChainList", () => {
     await user.click(await screen.findByText("养号"))
     expect(screen.getByText("1")).toBeVisible()
     expect(screen.getByText("2")).toBeVisible()
-    expect(screen.getByText(/等/)).toBeVisible()
+    expect(screen.getAllByText(/等/)).toHaveLength(2)
     expect(screen.queryByText(/循环次数/)).toBeNull()
     expect(screen.queryByText("随机范围")).toBeNull()
     const down = screen.getAllByRole("button", { name: "下移" })[0]
@@ -91,8 +100,8 @@ describe("TaskChainList", () => {
     const user = userEvent.setup()
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const path = String(input)
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { path } = await requestInfo(input, init)
         if (path === "/api/behavior-chains") return Response.json(chains)
         if (path === "/api/task-chains") return Response.json([])
         throw new Error(path)
@@ -113,9 +122,10 @@ describe("TaskChainList", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
+        const { method, path } = await requestInfo(input, init)
         if (path === "/api/behavior-chains") return Response.json(chains)
-        if (init?.method === "DELETE") return Response.json({ error: "task_chain_in_use" }, { status: 409 })
+        if (method === "DELETE")
+          return Response.json({ error: "task_chain_in_use" }, { status: 409 })
         if (path === "/api/task-chains") {
           return Response.json([
             {

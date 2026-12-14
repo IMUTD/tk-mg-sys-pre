@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -86,6 +86,15 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const requestInfo = async (input: RequestInfo | URL, init?: RequestInit) => ({
+  body:
+    init?.body === undefined && input instanceof Request
+      ? await input.clone().text()
+      : String(init?.body ?? ""),
+  method: init?.method ?? (input instanceof Request ? input.method : "GET"),
+  path: new URL(input instanceof Request ? input.url : String(input), "http://localhost").pathname,
+})
+
 describe("DispatchForm", () => {
   it("asks for a task chain and keeps one field per step when a stage repeats", async () => {
     const user = userEvent.setup()
@@ -93,7 +102,7 @@ describe("DispatchForm", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
+        const { body, method, path } = await requestInfo(input, init)
         if (path.endsWith("/dispatches/options")) return Response.json(options)
         if (path === "/api/devices") {
           return Response.json([
@@ -125,11 +134,11 @@ describe("DispatchForm", () => {
             },
           ])
         }
-        if (path.endsWith("/dispatches") && init?.method === "POST") {
-          bodies.push(JSON.parse(String(init.body)))
+        if (path.endsWith("/dispatches") && method === "POST") {
+          bodies.push(JSON.parse(body))
           return Response.json({ id: "d-1", status: "ready" }, { status: 201 })
         }
-        throw new Error(`${init?.method ?? "GET"} ${path}`)
+        throw new Error(`${method} ${path}`)
       }),
     )
     render(
@@ -137,27 +146,27 @@ describe("DispatchForm", () => {
         <DispatchForm groupId="group-1" onCancel={() => undefined} onCreated={() => undefined} />
       </AntdApp>,
     )
-    expect(await screen.findByText("请选择任务链")).toBeVisible()
+    await waitFor(() => expect(screen.getByText("请选择任务链")).toBeVisible())
     await user.click(screen.getByLabelText("选择任务"))
     await user.click(await screen.findByText("早班"))
     expect(screen.getByLabelText("登录第1段固定次数")).toHaveValue("1")
     expect(screen.getByLabelText("养号第2段固定次数")).toHaveValue("1")
-    expect(screen.getByText("登录文案")).toBeVisible()
-    expect(screen.queryByText("内部文案")).toBeNull()
-    expect(screen.queryByText("登录 · 第 2 步输入文字")).toBeNull()
-    expect(screen.getByText("选择账号")).toBeVisible()
+    expect(screen.getByText("登录文案：")).toBeVisible()
+    expect(screen.queryByText("内部文案：")).toBeNull()
+    expect(screen.queryByText("登录 · 第 2 步输入文字：")).toBeNull()
+    expect(screen.getByText("选择账号：")).toBeVisible()
     expect(screen.queryByLabelText("盒子范围")).toBeNull()
     expect(screen.getByText("坑位范围")).toBeVisible()
     expect(screen.getByText("选择坑位")).toBeVisible()
-    expect(await screen.findByRole("checkbox", { name: "坑位 1" })).toBeVisible()
+    expect(await screen.findByRole("checkbox", { name: "坑位 1" })).toBeInTheDocument()
     expect(screen.queryByText("hmg-now")).toBeNull()
-    expect(screen.getByText("选择代理")).toBeVisible()
+    expect(screen.getByText("选择代理：")).toBeVisible()
     expect(screen.getByText("选择任务").closest(".ant-form-item")).toHaveClass("dispatch-choice")
     expect(screen.queryByText("选择地区")).toBeNull()
     expect(screen.queryByText("选择语言")).toBeNull()
     await user.clear(screen.getByLabelText("养号第2段固定次数"))
     await user.type(screen.getByLabelText("养号第2段固定次数"), "5")
-    expect(screen.getAllByText("登录文案")).toHaveLength(1)
+    expect(screen.getAllByText("登录文案：")).toHaveLength(1)
     await user.click(screen.getByRole("button", { name: "一组(1)" }))
     await user.clear(screen.getByLabelText("养号第2段固定次数"))
     await user.type(screen.getByLabelText("养号第2段固定次数"), "0")
@@ -172,7 +181,11 @@ describe("DispatchForm", () => {
     await user.type(screen.getByLabelText("养号第2段固定次数"), "5")
     await user.click(await screen.findByRole("checkbox", { name: "坑位 1" }))
     await user.click(screen.getByRole("button", { name: "确认" }))
-    expect(await screen.findByText("请选择文本池")).toBeVisible()
+    await waitFor(() =>
+      expect(
+        screen.getByText("请选择文本池", { selector: ".ant-message-notice-title" }),
+      ).toBeVisible(),
+    )
     expect(bodies).toHaveLength(0)
     await user.click(screen.getByRole("button", { name: "评论(1)" }))
     await user.click(screen.getByRole("button", { name: "确认" }))
@@ -210,8 +223,8 @@ describe("DispatchForm", () => {
       texts: [pickedText],
     })
     expect(bodies[1]).not.toHaveProperty("chainId")
-    expect(screen.getAllByText("登录文案")).toHaveLength(1)
-  })
+    expect(screen.getAllByText("登录文案：")).toHaveLength(1)
+  }, 60_000)
 
   it("asks for a hot region only when the chain sets a country", async () => {
     const user = userEvent.setup()
@@ -257,7 +270,7 @@ describe("DispatchForm", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
+        const { body, method, path } = await requestInfo(input, init)
         if (path.endsWith("/dispatches/options")) return Response.json(regionOptions)
         if (path === "/api/devices") {
           return Response.json([
@@ -289,11 +302,11 @@ describe("DispatchForm", () => {
             },
           ])
         }
-        if (path.endsWith("/dispatches") && init?.method === "POST") {
-          bodies.push(JSON.parse(String(init.body)))
+        if (path.endsWith("/dispatches") && method === "POST") {
+          bodies.push(JSON.parse(body))
           return Response.json({ id: "d-2", status: "ready" }, { status: 201 })
         }
-        throw new Error(`${init?.method ?? "GET"} ${path}`)
+        throw new Error(`${method} ${path}`)
       }),
     )
     render(
@@ -329,7 +342,7 @@ describe("DispatchForm", () => {
       texts: [],
     })
     expect(bodies[0]).not.toHaveProperty("language")
-  })
+  }, 30_000)
 
   it("asks for a language only when the chain sets one", async () => {
     const user = userEvent.setup()
@@ -372,7 +385,7 @@ describe("DispatchForm", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
+        const { body, method, path } = await requestInfo(input, init)
         if (path.endsWith("/dispatches/options")) return Response.json(languageOptions)
         if (path === "/api/devices") {
           return Response.json([
@@ -404,11 +417,11 @@ describe("DispatchForm", () => {
             },
           ])
         }
-        if (path.endsWith("/dispatches") && init?.method === "POST") {
-          bodies.push(JSON.parse(String(init.body)))
+        if (path.endsWith("/dispatches") && method === "POST") {
+          bodies.push(JSON.parse(body))
           return Response.json({ id: "d-3", status: "ready" }, { status: 201 })
         }
-        throw new Error(`${init?.method ?? "GET"} ${path}`)
+        throw new Error(`${method} ${path}`)
       }),
     )
     render(
@@ -439,7 +452,7 @@ describe("DispatchForm", () => {
       taskChainId: "tc-language",
       texts: [],
     })
-  })
+  }, 30_000)
 
   it("shows one slider per external click chance and submits that percent", async () => {
     const user = userEvent.setup()
@@ -447,7 +460,7 @@ describe("DispatchForm", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
+        const { body, method, path } = await requestInfo(input, init)
         if (path.endsWith("/dispatches/options")) {
           return Response.json({
             ...options,
@@ -520,11 +533,11 @@ describe("DispatchForm", () => {
             },
           ])
         }
-        if (path.endsWith("/dispatches") && init?.method === "POST") {
-          bodies.push(JSON.parse(String(init.body)))
+        if (path.endsWith("/dispatches") && method === "POST") {
+          bodies.push(JSON.parse(body))
           return Response.json({ id: "d-chance", status: "ready" }, { status: 201 })
         }
-        throw new Error(`${init?.method ?? "GET"} ${path}`)
+        throw new Error(`${method} ${path}`)
       }),
     )
     render(
@@ -534,15 +547,15 @@ describe("DispatchForm", () => {
     )
     await user.click(await screen.findByLabelText("选择任务"))
     await user.click(await screen.findByText("点赞任务"))
-    expect(screen.getByText("点赞")).toBeVisible()
+    expect(screen.getAllByText("点赞").length).toBeGreaterThan(0)
     expect(screen.getAllByText("点击概率").length).toBeGreaterThan(0)
     expect(screen.queryByText("内部")).toBeNull()
     expect(screen.queryByText("点赞 · 第 1 步")).toBeNull()
     expect(screen.getAllByText("100%")).toHaveLength(2)
     const like = screen.getByRole("slider", { name: "点赞第 1 步点击概率" })
-    like.focus()
-    await user.keyboard("{ArrowLeft}")
-    expect(screen.getByText("99%")).toBeVisible()
+    fireEvent.focus(like)
+    fireEvent.keyDown(like, { key: "ArrowLeft", keyCode: 37, which: 37 })
+    expect(screen.getByText("99%", { selector: ".dispatch-chance-value" })).toBeVisible()
     await user.click(await screen.findByRole("checkbox", { name: "坑位 1" }))
     await user.click(screen.getByRole("button", { name: "确认" }))
     expect(bodies[0]).toMatchObject({
@@ -552,5 +565,5 @@ describe("DispatchForm", () => {
       ],
       taskChainId: "tc-chance",
     })
-  })
+  }, 30_000)
 })

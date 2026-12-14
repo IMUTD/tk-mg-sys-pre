@@ -95,8 +95,12 @@ describe("storage routes", () => {
       headers: { "Content-Type": "application/json", Cookie: adminCookie },
       method: "PATCH",
     })
-    const again = await app.request("/api/storage/configuration", { headers: { Cookie: adminCookie } })
-    const hidden = await app.request("/api/storage/configuration", { headers: { Cookie: operatorCookie } })
+    const again = await app.request("/api/storage/configuration", {
+      headers: { Cookie: adminCookie },
+    })
+    const hidden = await app.request("/api/storage/configuration", {
+      headers: { Cookie: operatorCookie },
+    })
 
     expect(saved.status).toBe(200)
     await expect(saved.json()).resolves.toEqual({
@@ -155,7 +159,15 @@ describe("storage routes", () => {
 
     const missing = await app.request("/api/storage/configuration", {
       body: JSON.stringify({
-        items: [{ bucket: "backup", id: cardId, loginUrl: "http://192.168.76.19:8010", name: "机房", username: "admin" }],
+        items: [
+          {
+            bucket: "backup",
+            id: cardId,
+            loginUrl: "http://192.168.76.19:8010",
+            name: "机房",
+            username: "admin",
+          },
+        ],
       }),
       headers: { "Content-Type": "application/json", Cookie: cookie },
       method: "PATCH",

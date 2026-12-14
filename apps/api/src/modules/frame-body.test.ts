@@ -2,8 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import { readFrameBody } from "./frame-body"
 
-const streamOf = (bytes: Uint8Array): ReadableStream<Uint8Array> =>
-  new Blob([bytes]).stream()
+const streamOf = (bytes: Uint8Array): ReadableStream<Uint8Array> => new Blob([bytes]).stream()
 
 describe("readFrameBody", () => {
   it("returns the bytes when the body is within the limit", async () => {

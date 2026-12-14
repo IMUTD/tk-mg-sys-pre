@@ -1,6 +1,8 @@
 export const readRemark = (
   value: unknown,
-): { readonly ok: true; readonly remark: string } | { readonly ok: false; readonly error: "备注过长" | "备注无效" } => {
+):
+  | { readonly ok: true; readonly remark: string }
+  | { readonly ok: false; readonly error: "备注过长" | "备注无效" } => {
   if (value === undefined) return { ok: true, remark: "" }
   if (typeof value !== "string" || /[\n\r]/.test(value)) return { ok: false, error: "备注无效" }
   const remark = value.trim()
@@ -10,7 +12,9 @@ export const readRemark = (
 
 export const readChainName = (
   value: unknown,
-): { readonly ok: true; readonly name: string } | { readonly ok: false; readonly error: "行为链名无效" } => {
+):
+  | { readonly ok: true; readonly name: string }
+  | { readonly ok: false; readonly error: "行为链名无效" } => {
   if (value === undefined || value === null) return { ok: true, name: "" }
   if (typeof value !== "string" || /[\n\r]/.test(value)) return { ok: false, error: "行为链名无效" }
   const name = value.trim()

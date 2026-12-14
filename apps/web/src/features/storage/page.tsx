@@ -124,7 +124,7 @@ export const StoragePage = ({ canDelete, canWrite }: StoragePageProps): ReactNod
       {kind === "nas" ? (
         <NasCards canDelete={allowDelete} canWrite={canWrite} />
       ) : filtered.length === 0 ? (
-        <Card className="storage-empty">{kind === "nas" ? "暂无 NAS 配置" : "暂无数据库配置"}</Card>
+        <Card className="storage-empty">暂无数据库配置</Card>
       ) : (
         <div className="storage-card-grid">
           {filtered.map((item) => (

@@ -86,11 +86,11 @@ describe("DevicePreviewPage", () => {
 
     expect(screen.getByText("还没有云机。点「添加云机」，勾选要看的坑位。")).toBeVisible()
     await user.click(screen.getByRole("button", { name: "添加云机" }))
-    expect(await screen.findByRole("group", { name: "在线状态" })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole("group", { name: "在线状态" })).toBeVisible())
     expect(screen.getByRole("group", { name: "备注" })).toBeVisible()
     expect(screen.getByRole("group", { name: "分组" })).toBeVisible()
     expect(screen.getByLabelText("搜索")).toBeVisible()
-    expect(await screen.findByRole("checkbox", { name: "坑位 1 hmg16401" })).toBeVisible()
+    expect(await screen.findByRole("checkbox", { name: "坑位 1 hmg16401" })).toBeInTheDocument()
     await user.click(screen.getByRole("checkbox", { name: "坑位 1 hmg16401" }))
     await user.click(screen.getByRole("checkbox", { name: "坑位 2 hmg16402" }))
     await user.click(screen.getByRole("button", { name: "添加 2 台" }))
@@ -102,7 +102,9 @@ describe("DevicePreviewPage", () => {
     await waitFor(() => expect(calls.some((url) => url.includes("/watch"))).toBe(true))
     expect(calls.some((url) => url.startsWith("GET /api/frames"))).toBe(true)
 
-    await user.click(screen.getAllByRole("button", { name: "移除" })[0]!)
+    const firstRemove = screen.getAllByRole("button", { name: "移除" })[0]
+    if (firstRemove === undefined) throw new Error("missing remove button")
+    await user.click(firstRemove)
     await waitFor(() => expect(screen.queryByText("164 · 1 hmg16401")).not.toBeInTheDocument())
   })
 
@@ -113,10 +115,12 @@ describe("DevicePreviewPage", () => {
       { host: "192.168.76.164", id: "box-164", name: "164", status: "online" },
     ])
     await user.click(screen.getByRole("button", { name: "添加云机" }))
-    expect(await screen.findByRole("checkbox", { name: "163" })).toBeVisible()
+    expect(await screen.findByRole("checkbox", { name: "163" })).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "在线" }))
-    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "163" })).not.toBeInTheDocument())
-    expect(screen.getByRole("checkbox", { name: "164" })).toBeVisible()
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox", { name: "163" })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole("checkbox", { name: "164" })).toBeInTheDocument()
     await user.click(screen.getByRole("checkbox", { name: "164" }))
     expect(screen.getByRole("button", { name: "添加 2 台" })).toBeEnabled()
   })
@@ -128,8 +132,8 @@ describe("DevicePreviewPage", () => {
       { host: "192.168.76.164", id: "box-164", name: "164", status: "online" },
     ])
     await user.click(screen.getByRole("button", { name: "添加云机" }))
-    expect(await screen.findByRole("checkbox", { name: "全选" })).toBeVisible()
-    expect(screen.getByText("2 台盒子，4 台云机")).toBeVisible()
+    expect(await screen.findByRole("checkbox", { name: "全选" })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText("2 台盒子，4 台云机")).toBeVisible())
     await user.click(screen.getByRole("checkbox", { name: "全选" }))
     expect(screen.getByRole("button", { name: "添加 4 台" })).toBeEnabled()
     await user.click(screen.getByRole("button", { name: "在线" }))

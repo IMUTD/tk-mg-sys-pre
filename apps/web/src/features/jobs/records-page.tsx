@@ -41,7 +41,9 @@ const segmentsOf = (steps: DispatchRecordTask["steps"]) => {
         ? ` 第 ${head.repeatIndex + 1}/${head.repeatCount} 次`
         : ""
     const title =
-      head === undefined ? "" : `${head.stageName.length > 0 ? head.stageName : `第 ${head.stagePosition + 1} 段`}${repeat}`
+      head === undefined
+        ? ""
+        : `${head.stageName.length > 0 ? head.stageName : `第 ${head.stagePosition + 1} 段`}${repeat}`
     const used = latest?.autoUsed ?? 0
     const note =
       used > 0
@@ -78,7 +80,10 @@ const recordStatus = (task: DispatchRecordTask): string => {
   if (!task.started) return task.status === "incomplete" ? "参数未齐" : "待开始"
   const named = runLabel(task.runStatus ?? "")
   if (named.length > 0) return named
-  const attempts = new Map<string, { attempt: number; priority: number; repeat: number; stage: number; status: string }>()
+  const attempts = new Map<
+    string,
+    { attempt: number; priority: number; repeat: number; stage: number; status: string }
+  >()
   for (const step of task.steps) {
     if (step.taskId.length === 0) continue
     const key = `${step.stagePosition}:${step.repeatIndex}`
@@ -92,7 +97,9 @@ const recordStatus = (task: DispatchRecordTask): string => {
       status: step.taskStatus,
     })
   }
-  const ordered = [...attempts.values()].sort((left, right) => left.stage - right.stage || left.repeat - right.repeat)
+  const ordered = [...attempts.values()].sort(
+    (left, right) => left.stage - right.stage || left.repeat - right.repeat,
+  )
   if (ordered.length === 0) return "已下发"
   const current = ordered.every((item) => item.status === "succeeded")
     ? { priority: 0, status: "succeeded" }

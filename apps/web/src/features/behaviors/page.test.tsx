@@ -1,9 +1,13 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AntdApp } from "../../app/antd-app"
+import type { AuthApi } from "../../app/router"
+import { defaultPagesForRole } from "../../lib/pages"
+import { AuthProvider } from "../auth/auth-provider"
 import { behaviorRequests, cloudDevice, mockBehaviorApi } from "./behavior-api.test-fixtures"
 import { getChains, resetChains } from "./chain-store"
 import { BehaviorsPage } from "./page"
@@ -16,14 +20,37 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const authUser = {
+  email: "admin@example.com",
+  scope: {
+    groupIds: ["11111111-1111-4111-8111-111111111111"],
+    pages: [...defaultPagesForRole("administrator")],
+    permissions: [],
+    restrictGroups: false,
+    role: "administrator" as const,
+  },
+  userId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+}
+
+const authApi: AuthApi = {
+  login: async () => ({ kind: "authenticated", user: authUser }),
+  logout: async () => undefined,
+  session: async () => ({ kind: "authenticated", user: authUser }),
+}
+
 const renderPage = (canWrite = true): void => {
   resetChains()
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
-    <MemoryRouter>
-      <AntdApp>
-        <BehaviorsPage canWrite={canWrite} />
-      </AntdApp>
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <AntdApp>
+          <AuthProvider api={authApi}>
+            <BehaviorsPage canWrite={canWrite} />
+          </AuthProvider>
+        </AntdApp>
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 }
 
@@ -39,7 +66,9 @@ describe("BehaviorsPage", () => {
     const behavior = screen.getByText("行为链")
     const taskChain = screen.getByText("任务链")
     const ai = screen.getByText("AI制定")
-    expect(behavior.compareDocumentPosition(taskChain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      behavior.compareDocumentPosition(taskChain) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(taskChain.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByText("RPA编排")).toBeNull()
     expect(screen.getByRole("button", { name: "创建" })).toBeVisible()
@@ -125,7 +154,8 @@ describe("BehaviorsPage", () => {
     expect(ordered[1]?.textContent ?? "").toMatch(/^1\./)
     const top = ordered[0]?.closest(".rpa-step")
     const bottom = ordered[1]?.closest(".rpa-step")
-    if (!(top instanceof HTMLElement) || !(bottom instanceof HTMLElement)) throw new Error("missing step")
+    if (!(top instanceof HTMLElement) || !(bottom instanceof HTMLElement))
+      throw new Error("missing step")
     expect(within(top).getByRole("button", { name: "上移" })).toBeDisabled()
     expect(within(bottom).getByRole("button", { name: "下移" })).toBeDisabled()
     expect(document.querySelector(".rpa-studio")?.getAttribute("style") ?? "").toContain("height:")
@@ -158,17 +188,19 @@ describe("BehaviorsPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "确认" }))
     expect(await screen.findByText("已保存为新的行为链")).toBeVisible()
     expect(await screen.findByText("正在编辑「晚班养号」")).toBeVisible()
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/behavior-chains",
-      expect.objectContaining({
-        body: expect.stringContaining('"name":"晚班养号"'),
-        method: "POST",
-      }),
-    )
-    expect(fetch).not.toHaveBeenCalledWith(
-      "/api/behavior-chains/chain-0",
-      expect.objectContaining({ method: "PUT" }),
-    )
+    expect(
+      behaviorRequests.some(
+        (item) =>
+          item.path === "/api/behavior-chains" &&
+          item.method === "POST" &&
+          item.body.includes('"name":"晚班养号"'),
+      ),
+    ).toBe(true)
+    expect(
+      behaviorRequests.some(
+        (item) => item.path === "/api/behavior-chains/chain-0" && item.method === "PUT",
+      ),
+    ).toBe(false)
     await user.click(screen.getByRole("button", { name: "返回" }))
     expect(await screen.findByText("晚班养号")).toBeVisible()
     expect(screen.getByText("早班养号")).toBeVisible()
@@ -199,7 +231,8 @@ describe("BehaviorsPage", () => {
     renderPage()
     await screen.findByText("早班养号")
     await user.click(screen.getByRole("button", { name: "创建" }))
-    const dialog = await screen.findByRole("dialog", { name: "创建行为链" })
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText("创建行为链")).toBeInTheDocument()
     await user.type(within(dialog).getByLabelText("行为链名称"), "新建链")
     await user.click(within(dialog).getByRole("button", { name: "确认" }))
 
@@ -215,7 +248,8 @@ describe("BehaviorsPage", () => {
     )
 
     await user.click(screen.getByRole("button", { name: "创建" }))
-    const again = await screen.findByRole("dialog", { name: "创建行为链" })
+    const again = await screen.findByRole("dialog")
+    expect(within(again).getByText("创建行为链")).toBeInTheDocument()
     await user.type(within(again).getByLabelText("行为链名称"), "早班养号")
     await user.click(within(again).getByRole("button", { name: "确认" }))
     expect(await screen.findByText("名称已存在")).toBeVisible()

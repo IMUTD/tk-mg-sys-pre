@@ -96,7 +96,10 @@ export const registerStorageRoutes = (
     try {
       return context.json(await service.update(authorization.principal.userId, input))
     } catch (error) {
-      if (error instanceof StorageSecretRequiredError || error instanceof StorageConfigurationInvalidError) {
+      if (
+        error instanceof StorageSecretRequiredError ||
+        error instanceof StorageConfigurationInvalidError
+      ) {
         return context.json({ error: "invalid_storage_configuration" }, 400)
       }
       throw error

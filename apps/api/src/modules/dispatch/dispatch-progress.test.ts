@@ -7,9 +7,9 @@ import {
   failedCount,
   lastProxyHost,
   progressTone,
-  rollupTone,
   publicParameters,
   requesterLabel,
+  rollupTone,
   stepProgress,
 } from "./dispatch-progress"
 

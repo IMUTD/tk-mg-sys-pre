@@ -223,7 +223,8 @@ export const VideoResourcesPage = ({ view = "pool" }: VideoResourcesPageProps): 
     void load()
   }, [load])
 
-  const nasBucket = category === "image" ? "pictures" : category === "video" ? "videos" : backup ? "backup" : ""
+  const nasBucket =
+    category === "image" ? "pictures" : category === "video" ? "videos" : backup ? "backup" : ""
   const canMoveNas = category === "image" || category === "video" || backup
   const canDeleteNas = canMoveNas
   useEffect(() => {
@@ -236,7 +237,9 @@ export const VideoResourcesPage = ({ view = "pool" }: VideoResourcesPageProps): 
       const cards = (payload.items ?? []).filter((item) => item.bucket === nasBucket)
       if (cancelled) return
       setNasCards(cards)
-      setNasId((current) => (cards.some((item) => item.id === current) ? current : (cards[0]?.id ?? "")))
+      setNasId((current) =>
+        cards.some((item) => item.id === current) ? current : (cards[0]?.id ?? ""),
+      )
     }
     void loadCards()
     return () => {
@@ -273,10 +276,14 @@ export const VideoResourcesPage = ({ view = "pool" }: VideoResourcesPageProps): 
 
   const moveToNas = async (directory: string): Promise<void> => {
     const ids = selected.filter((id) => !nasFileIds.has(id))
-    const deviceIds = [...new Set(ids.flatMap((id) => {
-      const deviceId = deviceByFile.get(id)
-      return deviceId === undefined ? [] : [deviceId]
-    }))]
+    const deviceIds = [
+      ...new Set(
+        ids.flatMap((id) => {
+          const deviceId = deviceByFile.get(id)
+          return deviceId === undefined ? [] : [deviceId]
+        }),
+      ),
+    ]
     if (nasId.length === 0 || deviceIds.length === 0) return
     setSending(true)
     const scanResponse = await fetch("/api/share-scans", {
@@ -293,7 +300,10 @@ export const VideoResourcesPage = ({ view = "pool" }: VideoResourcesPageProps): 
     const scanBody = (await scanResponse.json()) as { scans: ScanReply[] }
     const started = new Set(
       scanBody.scans
-        .filter((item) => (item.status === "pending" || item.status === "running") && item.deviceId !== undefined)
+        .filter(
+          (item) =>
+            (item.status === "pending" || item.status === "running") && item.deviceId !== undefined,
+        )
         .map((item) => item.deviceId ?? ""),
     )
     if (started.size === 0) {
@@ -305,15 +315,20 @@ export const VideoResourcesPage = ({ view = "pool" }: VideoResourcesPageProps): 
     let freshBoxes: ShareBox[] | null = null
     while (Date.now() < deadline) {
       await new Promise((resolve) => window.setTimeout(resolve, 2000))
-      const response = await fetch(backup ? "/api/share-files?bucket=backup" : `/api/share-files?category=${category}`, {
-        credentials: "same-origin",
-      })
+      const response = await fetch(
+        backup ? "/api/share-files?bucket=backup" : `/api/share-files?category=${category}`,
+        {
+          credentials: "same-origin",
+        },
+      )
       if (!response.ok) continue
       const body = (await response.json()) as { boxes: ShareBox[]; nas?: NasGroup[] }
       setBoxes(body.boxes)
       setNasGroups(body.nas ?? [])
       const pending = body.boxes.some(
-        (box) => started.has(box.deviceId) && (box.scanStatus === "pending" || box.scanStatus === "running"),
+        (box) =>
+          started.has(box.deviceId) &&
+          (box.scanStatus === "pending" || box.scanStatus === "running"),
       )
       if (!pending) {
         freshBoxes = body.boxes
@@ -534,14 +549,19 @@ export const VideoResourcesPage = ({ view = "pool" }: VideoResourcesPageProps): 
               <Select
                 aria-label="NAS"
                 onChange={setNasId}
-                options={nasCards.map((item) => ({ label: `${item.name} · ${item.bucket}`, value: item.id }))}
+                options={nasCards.map((item) => ({
+                  label: `${item.name} · ${item.bucket}`,
+                  value: item.id,
+                }))}
                 placeholder="选择 NAS"
                 style={{ width: 220 }}
                 value={nasId.length === 0 ? null : nasId}
                 virtual={false}
               />
               <Button
-                disabled={nasId.length === 0 || selected.filter((id) => !nasFileIds.has(id)).length === 0}
+                disabled={
+                  nasId.length === 0 || selected.filter((id) => !nasFileIds.has(id)).length === 0
+                }
                 loading={sending}
                 onClick={() => void openNas()}
               >
@@ -559,7 +579,9 @@ export const VideoResourcesPage = ({ view = "pool" }: VideoResourcesPageProps): 
           </Button>
         </Space>
       )}
-      {boxes.length === 0 && nasGroups.length === 0 ? <Empty description="这个管理员名下还没有盒子" /> : null}
+      {boxes.length === 0 && nasGroups.length === 0 ? (
+        <Empty description="这个管理员名下还没有盒子" />
+      ) : null}
       {nasGroups.map((group) => {
         const card = nasCards.find((item) => item.id === group.nasId)
         const grouped = backup ? backupFolders(group.files, group.directories ?? []) : null
@@ -600,7 +622,10 @@ export const VideoResourcesPage = ({ view = "pool" }: VideoResourcesPageProps): 
                           items={grouped.folders.map((folder) => ({
                             children:
                               folder.files.length === 0 ? (
-                                <Empty description="目录是空的" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                                <Empty
+                                  description="目录是空的"
+                                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                                />
                               ) : (
                                 fileTable(folder.files)
                               ),

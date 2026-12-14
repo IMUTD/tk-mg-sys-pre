@@ -1,5 +1,5 @@
-import { check, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
+import { check, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core"
 
 import { accessGroups, appUsers } from "./auth"
 import { behaviorChains } from "./behavior-chains"

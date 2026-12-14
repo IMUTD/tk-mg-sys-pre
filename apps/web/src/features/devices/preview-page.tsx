@@ -285,6 +285,7 @@ export const DevicePreviewPage = (): ReactNode => {
   }
 
   useEffect(() => {
+    if (wallKey.length === 0) return
     let stop = false
     let running = false
     const tick = async () => {
@@ -343,6 +344,7 @@ export const DevicePreviewPage = (): ReactNode => {
   }, [wallKey])
 
   useEffect(() => {
+    if (wallKey.length === 0) return
     let stop = false
     let running = false
     const current = new Map<string, string>()
@@ -354,10 +356,9 @@ export const DevicePreviewPage = (): ReactNode => {
         await Promise.all(
           live.map(async (pit) => {
             const key = pitKey(pit)
-            const frame = await fetch(
-              `/api/frames?deviceId=${pit.deviceId}&index=${pit.index}`,
-              { credentials: "same-origin" },
-            )
+            const frame = await fetch(`/api/frames?deviceId=${pit.deviceId}&index=${pit.index}`, {
+              credentials: "same-origin",
+            })
             if (stop || !frame.ok || frame.status === 204) return
             const blob = await frame.blob()
             if (stop || blob.size === 0) return
@@ -386,18 +387,19 @@ export const DevicePreviewPage = (): ReactNode => {
   const boardStyle: CSSProperties & { readonly "--phone-scale": string } = {
     "--phone-scale": String(scale),
   }
-  const filter = { filterMode, groupFilter, keyword, presence, remarkFilters, version }
-  const visibleBoxes = useMemo(
-    () => boxes.filter((box) => boxMatches(box, filter)),
-    [boxes, filterMode, groupFilter, keyword, presence, remarkFilters, version],
-  )
+  const visibleBoxes = useMemo(() => {
+    const filter = { filterMode, groupFilter, keyword, presence, remarkFilters, version }
+    return boxes.filter((box) => boxMatches(box, filter))
+  }, [boxes, filterMode, groupFilter, keyword, presence, remarkFilters, version])
   const remarkCounts = new Map<string, number>()
   const groupCounts = new Map<string, number>()
   let unremarkedBoxes = 0
   let ungroupedBoxes = 0
   for (const box of boxes) {
     if (box.remarks.length === 0) unremarkedBoxes += 1
-    else for (const item of box.remarks) remarkCounts.set(item.id, (remarkCounts.get(item.id) ?? 0) + 1)
+    else
+      for (const item of box.remarks)
+        remarkCounts.set(item.id, (remarkCounts.get(item.id) ?? 0) + 1)
     if (box.boxGroupId === null) ungroupedBoxes += 1
     else groupCounts.set(box.boxGroupId, (groupCounts.get(box.boxGroupId) ?? 0) + 1)
   }
@@ -456,7 +458,9 @@ export const DevicePreviewPage = (): ReactNode => {
                   <strong>
                     {pit.boxName} · {pit.index} {name}
                   </strong>
-                  <span>{pit.host} · {pit.status}</span>
+                  <span>
+                    {pit.host} · {pit.status}
+                  </span>
                   <div className="control-actions">
                     <Button onClick={() => removePit(key)} size="small">
                       移除

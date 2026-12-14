@@ -33,10 +33,16 @@ export const NasObjectList = ({ card, onClose }: NasListProps): ReactNode => {
     let cancelled = false
     const load = async (): Promise<void> => {
       setLoading(true)
-      const response = await fetch(`/api/storage/nas-entries?nasId=${encodeURIComponent(card.id)}`, {
-        credentials: "same-origin",
-      })
-      const payload = (await response.json().catch(() => null)) as { items?: ListedObject[]; message?: string } | null
+      const response = await fetch(
+        `/api/storage/nas-entries?nasId=${encodeURIComponent(card.id)}`,
+        {
+          credentials: "same-origin",
+        },
+      )
+      const payload = (await response.json().catch(() => null)) as {
+        items?: ListedObject[]
+        message?: string
+      } | null
       if (cancelled) return
       setLoading(false)
       if (!response.ok || payload === null || !Array.isArray(payload.items)) {
@@ -64,7 +70,9 @@ export const NasObjectList = ({ card, onClose }: NasListProps): ReactNode => {
     })
     const payload = (await response.json().catch(() => null)) as { queued?: boolean } | null
     setLoading(false)
-    setNote(payload?.queued === true ? "已让一台在线盒子去列这个目录" : "没有在线盒子，列表保持原样")
+    setNote(
+      payload?.queued === true ? "已让一台在线盒子去列这个目录" : "没有在线盒子，列表保持原样",
+    )
   }
 
   return (
@@ -85,7 +93,12 @@ export const NasObjectList = ({ card, onClose }: NasListProps): ReactNode => {
       <Table<ListedObject>
         columns={[
           { dataIndex: "name", ellipsis: true, title: "文件" },
-          { dataIndex: "size", render: (value: number) => sizeText(value), title: "大小", width: 120 },
+          {
+            dataIndex: "size",
+            render: (value: number) => sizeText(value),
+            title: "大小",
+            width: 120,
+          },
           {
             dataIndex: "sha256",
             render: (value: string) => (value.length === 0 ? "未核对" : "已核对"),

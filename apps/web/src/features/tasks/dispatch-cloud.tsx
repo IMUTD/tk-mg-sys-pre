@@ -3,8 +3,8 @@ import { type ReactNode, useEffect, useState } from "react"
 
 import { type FilterMode, FilterModeSwitch } from "../../components/tables/operation-controls"
 import {
-  boxMatches,
   type BoxRecord,
+  boxMatches,
   type LabelFilter,
   type LabelItem,
   normalizeBoxes,
@@ -58,7 +58,9 @@ export const DispatchCloudPick = ({ onChange }: DispatchCloudPickProps): ReactNo
   useEffect(() => {
     let stop = false
     void Promise.all([
-      fetch("/api/devices", { credentials: "same-origin" }).then((response) => readJson<unknown>(response)),
+      fetch("/api/devices", { credentials: "same-origin" }).then((response) =>
+        readJson<unknown>(response),
+      ),
       fetch("/api/box-labels", { credentials: "same-origin" }).then((response) =>
         readJson<unknown>(response),
       ),
@@ -146,7 +148,9 @@ export const DispatchCloudPick = ({ onChange }: DispatchCloudPickProps): ReactNo
   let ungroupedBoxes = 0
   for (const box of boxes) {
     if (box.remarks.length === 0) unremarkedBoxes += 1
-    else for (const item of box.remarks) remarkCounts.set(item.id, (remarkCounts.get(item.id) ?? 0) + 1)
+    else
+      for (const item of box.remarks)
+        remarkCounts.set(item.id, (remarkCounts.get(item.id) ?? 0) + 1)
     if (box.boxGroupId === null) ungroupedBoxes += 1
     else groupCounts.set(box.boxGroupId, (groupCounts.get(box.boxGroupId) ?? 0) + 1)
   }
@@ -254,7 +258,7 @@ export const DispatchCloudPick = ({ onChange }: DispatchCloudPickProps): ReactNo
           <FilterModeSwitch mode={filterMode} onChange={setFilterMode} />
         </div>
       </Card>
-      <div aria-label="坑位范围" className="dispatch-pit-range">
+      <section aria-label="坑位范围" className="dispatch-pit-range">
         <span>坑位范围</span>
         {pitNumbers.map((index) => (
           <Checkbox
@@ -265,7 +269,7 @@ export const DispatchCloudPick = ({ onChange }: DispatchCloudPickProps): ReactNo
             {index}
           </Checkbox>
         ))}
-      </div>
+      </section>
       {loading ? <p>正在读取盒子上的坑位。</p> : null}
       {!loading && catalog.length === 0 ? <p>还没有可选择的坑位。</p> : null}
       {!loading && catalog.length > 0 && visibleGroups.length === 0 ? (

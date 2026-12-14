@@ -96,7 +96,10 @@ const toView = (
 export const createStorageService = (dependencies: Dependencies): StorageService => ({
   getStatus: async (actorId) => {
     const stored = await dependencies.repository.get(actorId)
-    return { items: stored === null ? [] : toView(dependencies.cipher, stored, actorId), prefix: `${actorId}/` }
+    return {
+      items: stored === null ? [] : toView(dependencies.cipher, stored, actorId),
+      prefix: `${actorId}/`,
+    }
   },
   update: async (actorId, input) => {
     const current = await dependencies.repository.get(actorId)

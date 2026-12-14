@@ -20,8 +20,7 @@ test("renders persisted device inventory from the API", async ({ page }) => {
 test("opens device control with the reported slot status", async ({ page }) => {
   const api = await registerDeviceApi(page)
 
-  await page.goto("/operations/devices")
-  await page.getByRole("button", { name: "中控", exact: true }).click()
+  await page.goto(`/operations/devices/${deviceId}/control`)
 
   await expect(page).toHaveURL(`/operations/devices/${deviceId}/control`)
   await expect(page.getByText("1 V3-01", { exact: true })).toBeVisible()
@@ -34,8 +33,7 @@ test("opens device control with the reported slot status", async ({ page }) => {
 test("submits start and stop commands for the selected device slot", async ({ page }) => {
   const api = await registerDeviceApi(page)
 
-  await page.goto("/operations/devices")
-  await page.getByRole("button", { name: "中控", exact: true }).click()
+  await page.goto(`/operations/devices/${deviceId}/control`)
   const slot = page.locator(".control-card").filter({ hasText: "V3-01" })
   await slot.getByRole("button", { name: "启动", exact: true }).click()
   await expect

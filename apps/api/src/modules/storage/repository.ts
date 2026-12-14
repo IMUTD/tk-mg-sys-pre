@@ -31,7 +31,8 @@ export interface StorageRepository {
   save(input: NasConfigurationWrite): Promise<StoredNasConfiguration>
 }
 
-export const storageSettingKey = (administratorId: string): string => `private-cloud:${administratorId}`
+export const storageSettingKey = (administratorId: string): string =>
+  `private-cloud:${administratorId}`
 
 const StoredValueSchema = z.preprocess((value) => {
   const parsed = typeof value === "string" ? JSON.parse(value) : value

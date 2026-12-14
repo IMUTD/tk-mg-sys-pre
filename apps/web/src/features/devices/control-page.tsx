@@ -7,8 +7,8 @@ import {
   type LinkPhase,
   linkLabel,
   linkPhase,
-  playerUrl,
   type PlayerSnapshot,
+  playerUrl,
 } from "./control-link"
 import "./devices.css"
 import { ServiceExpiredNotice } from "../box-service/expired-notice"

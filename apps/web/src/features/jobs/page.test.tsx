@@ -59,8 +59,12 @@ describe("jobs pages", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
-        if (path.endsWith("/dispatch-records") && (init?.method ?? "GET") === "GET") {
+        const path = new URL(
+          input instanceof Request ? input.url : String(input),
+          "http://localhost",
+        ).pathname
+        const method = init?.method ?? (input instanceof Request ? input.method : "GET")
+        if (path.endsWith("/dispatch-records") && method === "GET") {
           return Response.json({
             boxes: [
               {

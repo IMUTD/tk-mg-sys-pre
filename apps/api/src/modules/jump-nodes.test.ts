@@ -1,5 +1,14 @@
 import { expect, it } from "bun:test"
-import { clickChanceReady, clickJumpPassed, jumpNodesShouldSkip, jumpTag, jumpWhenMode, jumpWriteBack, jumpWritePair, statusShouldJump } from "./jump-nodes"
+import {
+  clickChanceReady,
+  clickJumpPassed,
+  jumpNodesShouldSkip,
+  jumpTag,
+  jumpWhenMode,
+  jumpWriteBack,
+  jumpWritePair,
+  statusShouldJump,
+} from "./jump-nodes"
 
 it("keeps a missing jump switch on success", () => {
   expect(jumpWhenMode(undefined)).toBe("success")

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test"
 
 import type { SecretCipher } from "../../lib/crypto"
-import { type DispatchSelection, type FileChoice, planDispatch } from "./repository"
 import type { ShareDrawFile } from "./fill"
+import { type DispatchSelection, type FileChoice, planDispatch } from "./repository"
 
 const cipher: SecretCipher = {
   decrypt: () => "secret-a",
@@ -56,6 +56,7 @@ describe("planDispatch file draw", () => {
           backupName: "",
           deviceId: "box-140",
           encryptedSecret: "",
+          extra: {},
           id: "account-1",
           identifier: "user-a",
           instanceIndex: 1,
@@ -145,6 +146,7 @@ const account = {
   backupName: "",
   deviceId: "box-140",
   encryptedSecret: "",
+  extra: {},
   id: "account-1",
   identifier: "user-a",
   instanceIndex: 1,
@@ -390,11 +392,13 @@ describe("planDispatch stage fill", () => {
       [],
       [{ afterMs: 0, guards: [], input: {}, scopes: {}, skill: "OpenApp", sources: {} }],
     )
-    expect(planned.map((item) => ({
-      accountId: item.accountId,
-      deviceId: item.deviceId,
-      instanceIndex: item.instanceIndex,
-    }))).toEqual([
+    expect(
+      planned.map((item) => ({
+        accountId: item.accountId,
+        deviceId: item.deviceId,
+        instanceIndex: item.instanceIndex,
+      })),
+    ).toEqual([
       { accountId: null, deviceId: "box-140", instanceIndex: 1 },
       { accountId: null, deviceId: "box-48", instanceIndex: 3 },
     ])

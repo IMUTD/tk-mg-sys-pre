@@ -158,25 +158,29 @@ test("scoped categories persist, reuse the right objects and isolate administrat
         })
       ).ok(),
     ).toBe(true)
+    await page.goto("/operations/previews")
+    await page.getByRole("button", { name: "添加云机", exact: true }).click()
+    const preview = page.getByRole("dialog", { name: "添加云机", exact: true })
+    const previewGroupRow = preview.getByRole("group", { name: "分组", exact: true })
+    const previewDeviceGroup = previewGroupRow.getByRole("button", {
+      name: `${names.device}(1)`,
+      exact: true,
+    })
+    await expect(previewDeviceGroup).toBeVisible()
+    for (const hidden of Object.values(names).filter((name) => name !== names.device))
+      await expect(previewGroupRow.getByRole("button", { name: new RegExp(hidden) })).toHaveCount(0)
+    await previewDeviceGroup.click()
+    await expect(previewDeviceGroup).toHaveAttribute("aria-pressed", "true")
+    await previewGroupRow.getByRole("button", { name: "全部", exact: true }).click()
+    await expect(previewDeviceGroup).toHaveAttribute("aria-pressed", "false")
+    await preview.getByRole("button", { name: "取消", exact: true }).click()
     await page.goto("/operations/tasks")
     await page.getByRole("button", { name: "新增", exact: true }).click()
     const task = page.getByRole("dialog", { name: "新增任务", exact: true })
-    const boxes = task.getByRole("combobox", { name: "盒子范围", exact: true })
-    await boxes.click()
-    const boxGroup = page.getByRole("option", { name: names.device, exact: true })
-    await expect(boxGroup).toBeVisible()
-    for (const hidden of Object.values(names).filter((name) => name !== names.device))
-      await expect(page.getByRole("option", { name: hidden, exact: true })).toHaveCount(0)
-    await boxGroup.click()
-    const boxSelector = task.locator(".ant-select").filter({
-      has: page.getByRole("combobox", { name: "盒子范围", exact: true }),
-    })
-    const selectedBoxGroup = boxSelector.getByTitle(names.device, { exact: true })
-    await expect(selectedBoxGroup).toBeVisible()
-    await boxSelector.hover()
-    await boxSelector.locator(".ant-select-clear").click()
-    await expect(selectedBoxGroup).toHaveCount(0)
-    await expect(boxSelector.getByText("不选则用账号上一次的盒子", { exact: true })).toBeVisible()
+    const proxyGroupRow = task.getByRole("group", { name: "分组", exact: true })
+    await expect(proxyGroupRow).toBeVisible()
+    for (const hidden of Object.values(names).filter((name) => name !== names.proxy))
+      await expect(proxyGroupRow.getByRole("button", { name: new RegExp(hidden) })).toHaveCount(0)
     await task.getByRole("button", { name: "取消", exact: true }).click()
     const other = await browser.newContext({
       baseURL: test.info().project.use.baseURL,

@@ -77,7 +77,13 @@ export const backupPhone = (name: string): BackupPhone => {
 
 export const phoneQuery = (raw: string): string | null => {
   const name = raw.trim()
-  if (name.length === 0 || name.length > 200 || name.includes("/") || name.includes("\\") || name.includes("..")) {
+  if (
+    name.length === 0 ||
+    name.length > 200 ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    name.includes("..")
+  ) {
     return null
   }
   const lower = name.toLowerCase()

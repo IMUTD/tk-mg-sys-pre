@@ -141,7 +141,7 @@ const ProgressCell = ({
     percent={total === 0 ? 0 : Math.round((finished / total) * 100)}
     size="small"
     status={tone === "partial" ? "normal" : tone}
-    strokeColor={tone === "partial" ? PINK : undefined}
+    {...(tone === "partial" ? { strokeColor: PINK } : {})}
   />
 )
 
@@ -170,7 +170,11 @@ const stepColumns: TableColumnsType<DispatchSegment["steps"][number]> = [
   },
 ]
 
-const SegmentList = ({ segments }: { readonly segments: readonly DispatchSegment[] }): ReactNode => (
+const SegmentList = ({
+  segments,
+}: {
+  readonly segments: readonly DispatchSegment[]
+}): ReactNode => (
   <div>
     {segments.map((segment) => (
       <section className="task-segment" key={`${segment.stagePosition}:${segment.repeatIndex}`}>
@@ -280,7 +284,6 @@ export const DispatchListPage = ({ canWrite, groupId }: DispatchPageProps): Reac
           setClearing(false)
         }
       },
-      title: "清空所选盒子的任务记录",
     })
   }
 
@@ -489,7 +492,8 @@ export const DispatchListPage = ({ canWrite, groupId }: DispatchPageProps): Reac
                   if (loaded === undefined || loaded.kind === "loading") {
                     return <span className="muted">加载中</span>
                   }
-                  if (loaded.kind === "error") return <span className="muted">{loaded.message}</span>
+                  if (loaded.kind === "error")
+                    return <span className="muted">{loaded.message}</span>
                   if (loaded.segments.length === 0) return <span className="muted">没有步骤</span>
                   return <SegmentList segments={loaded.segments} />
                 },

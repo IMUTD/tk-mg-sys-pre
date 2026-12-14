@@ -4,18 +4,18 @@ import type { Hono } from "hono"
 import type { Sql } from "postgres"
 
 import { UserIdSchema } from "../../lib/authorization"
-import { backupPhone } from "../share-path"
 import type { SecretCipher } from "../../lib/crypto"
+import { backupPhone } from "../share-path"
 import {
   boxDirForNasBucket,
   dirNameOk,
   fileNameOk,
+  type NasKind,
   nasCommitShaOk,
   nasDeleteKeyOk,
   nasDirKey,
   nasObjectKey,
   nasTransferAction,
-  type NasKind,
 } from "./nas-place"
 import type { StorageRepository } from "./repository"
 import { readStoredSecrets } from "./service"
@@ -38,7 +38,8 @@ const agentBox = async (sql: Sql, token: string, boxId: string): Promise<AgentBo
     where a.token_hash = ${hashToken(token)} and d.external_id = ${boxId} and d.enabled = true
   `
   const row = rows[0]
-  if (row === undefined || row.assigneeUserId === null || row.assigneeUserId.length === 0) return null
+  if (row === undefined || row.assigneeUserId === null || row.assigneeUserId.length === 0)
+    return null
   return { assigneeUserId: row.assigneeUserId, deviceId: row.deviceId }
 }
 
@@ -52,7 +53,8 @@ const agentByToken = async (sql: Sql, token: string): Promise<AgentBox | null> =
   `
   if (rows.length !== 1) return null
   const row = rows[0]
-  if (row === undefined || row.assigneeUserId === null || row.assigneeUserId.length === 0) return null
+  if (row === undefined || row.assigneeUserId === null || row.assigneeUserId.length === 0)
+    return null
   return { assigneeUserId: row.assigneeUserId, deviceId: row.deviceId }
 }
 
@@ -79,11 +81,25 @@ export const registerNasAgentRoutes = (
     const requested = context.req.query("nasId") ?? ""
     const adminId = device === null ? null : UserIdSchema.safeParse(device.assigneeUserId)
     const stored =
-      cipher === undefined || adminId === null || !adminId.success ? null : await repository.get(adminId.data)
-    const secrets = stored === null || cipher === undefined ? {} : readStoredSecrets(cipher, stored.encryptedCredentials)
-    const item = stored === null || requested.length === 0 ? undefined : stored.items.find((entry) => entry.id === requested)
+      cipher === undefined || adminId === null || !adminId.success
+        ? null
+        : await repository.get(adminId.data)
+    const secrets =
+      stored === null || cipher === undefined
+        ? {}
+        : readStoredSecrets(cipher, stored.encryptedCredentials)
+    const item =
+      stored === null || requested.length === 0
+        ? undefined
+        : stored.items.find((entry) => entry.id === requested)
     const secret = item === undefined ? "" : (secrets[item.id] ?? "")
-    if (device === null || item === undefined || secret.length === 0 || item.bucket.length === 0 || item.endpoint.length === 0) {
+    if (
+      device === null ||
+      item === undefined ||
+      secret.length === 0 ||
+      item.bucket.length === 0 ||
+      item.endpoint.length === 0
+    ) {
       return context.json({ message: "NAS未配置" }, 404)
     }
     return context.json({
@@ -110,7 +126,11 @@ export const registerNasAgentRoutes = (
     if (folder === null || !Number.isInteger(after) || after < 1 || objectKey.length === 0) {
       return context.json({ error: "invalid_payload", message: "上传次数无效" }, 400)
     }
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     if (device === null) return context.body(null, 401)
     if (!nasObjectKeyOk(device.assigneeUserId, objectKey, folder)) {
       return context.json({ error: "entry_not_found", message: missingText(kind) }, 404)
@@ -123,7 +143,8 @@ export const registerNasAgentRoutes = (
       returning use_count as "useCount"
     `
     const row = rows[0]
-    if (row === undefined) return context.json({ error: "entry_not_found", message: missingText(kind) }, 404)
+    if (row === undefined)
+      return context.json({ error: "entry_not_found", message: missingText(kind) }, 404)
     return context.json({ remove: row.useCount >= after, useCount: row.useCount })
   })
 
@@ -137,9 +158,16 @@ export const registerNasAgentRoutes = (
     const folder = folderFor(kind)
     const objectKey = body?.objectKey ?? ""
     if (folder === null || objectKey.length === 0) {
-      return context.json({ error: "invalid_payload", message: missingText(kind === "" ? "image" : kind) }, 400)
+      return context.json(
+        { error: "invalid_payload", message: missingText(kind === "" ? "image" : kind) },
+        400,
+      )
     }
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     if (device === null) return context.body(null, 401)
     if (!nasObjectKeyOk(device.assigneeUserId, objectKey, folder)) {
       return context.json({ error: "entry_not_found", message: missingText(kind) }, 404)
@@ -160,7 +188,11 @@ export const registerNasAgentRoutes = (
       sha256?: string
       size?: number
     } | null
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     const directory = (body?.directory ?? "").trim()
     const name = (body?.name ?? "").trim()
     const sha = (body?.sha256 ?? "").toLowerCase()
@@ -168,8 +200,17 @@ export const registerNasAgentRoutes = (
     const nasId = body?.nasId ?? ""
     const stamped = backupPhone(name)
     if (device === null) return context.body(null, 401)
-    if (!dirNameOk(directory)) return context.json({ error: "invalid_payload", message: "请选择目录" }, 400)
-    if (stamped.phoneName.length === 0 || stamped.namedAt === null || !fileNameOk(name) || (sha !== "" && !/^[0-9a-f]{64}$/.test(sha)) || !Number.isFinite(size) || size < 0 || !/^[0-9a-f-]{36}$/i.test(nasId)) {
+    if (!dirNameOk(directory))
+      return context.json({ error: "invalid_payload", message: "请选择目录" }, 400)
+    if (
+      stamped.phoneName.length === 0 ||
+      stamped.namedAt === null ||
+      !fileNameOk(name) ||
+      (sha !== "" && !/^[0-9a-f]{64}$/.test(sha)) ||
+      !Number.isFinite(size) ||
+      size < 0 ||
+      !/^[0-9a-f-]{36}$/i.test(nasId)
+    ) {
       return context.json({ error: "invalid_payload", message: "云机名无效" }, 400)
     }
     const card = await ownCard(sql, cipher, repository, device.assigneeUserId, nasId)
@@ -212,7 +253,8 @@ export const registerNasAgentRoutes = (
       returning id::text as id
     `
     const row = rows[0]
-    if (row === undefined) return context.json({ error: "entry_not_found", message: "没有这个备份" }, 409)
+    if (row === undefined)
+      return context.json({ error: "entry_not_found", message: "没有这个备份" }, 409)
     return context.json({ action: "upload", entryId: row.id })
   })
 
@@ -226,22 +268,35 @@ export const registerNasAgentRoutes = (
       sha256?: string
       size?: number
     } | null
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     const entryId = body?.entryId ?? ""
     const nasId = body?.nasId ?? ""
     const sha = (body?.sha256 ?? "").toLowerCase()
     const size = Number(body?.size ?? 0)
     if (device === null) return context.body(null, 401)
-    if (!/^[0-9a-f-]{36}$/i.test(entryId) || !/^[0-9a-f-]{36}$/i.test(nasId) || (sha !== "" && !/^[0-9a-f]{64}$/.test(sha)) || !Number.isFinite(size) || size < 0) {
+    if (
+      !/^[0-9a-f-]{36}$/i.test(entryId) ||
+      !/^[0-9a-f-]{36}$/i.test(nasId) ||
+      (sha !== "" && !/^[0-9a-f]{64}$/.test(sha)) ||
+      !Number.isFinite(size) ||
+      size < 0
+    ) {
       return context.json({ error: "invalid_payload" }, 400)
     }
     const card = await ownCard(sql, cipher, repository, device.assigneeUserId, nasId)
-    const rows = await sql<{ category: string; destDir: string; name: string; place: string; sha256: string }[]>`
+    const rows = await sql<
+      { category: string; destDir: string; name: string; place: string; sha256: string }[]
+    >`
       select category, dest_dir as "destDir", name, place, sha256 from box_share_entry
       where id = ${entryId}::uuid and assignee_user_id = ${device.assigneeUserId}::uuid
     `
     const row = rows[0]
-    if (card === null || row === undefined) return context.json({ error: "entry_not_found", message: "没有这个备份" }, 404)
+    if (card === null || row === undefined)
+      return context.json({ error: "entry_not_found", message: "没有这个备份" }, 404)
     const kind = nasKind(card.bucket, row.category)
     const key = dirNameOk(row.destDir)
       ? nasDirKey(row.destDir, row.name)
@@ -264,11 +319,18 @@ export const registerNasAgentRoutes = (
     const savedAt = kind === "backup" ? (backupPhone(row.name).namedAt ?? new Date()) : new Date()
     if (body?.phase === "check") {
       if (action === "stop") return context.json({ action, message: "NAS 上已有同名文件" }, 409)
-      return context.json({ action, entryId: action === "drop" && other !== undefined ? other.id : entryId, key, marker })
+      return context.json({
+        action,
+        entryId: action === "drop" && other !== undefined ? other.id : entryId,
+        key,
+        marker,
+      })
     }
-    if (action === "stop") return context.json({ error: "entry_not_found", message: "NAS 上已有同名文件" }, 409)
+    if (action === "stop")
+      return context.json({ error: "entry_not_found", message: "NAS 上已有同名文件" }, 409)
     if (action === "drop") {
-      if (marker.length > 0) await ensureBackupDir(sql, entryId, row.destDir, nasId, device.assigneeUserId)
+      if (marker.length > 0)
+        await ensureBackupDir(sql, entryId, row.destDir, nasId, device.assigneeUserId)
       await sql`delete from box_share_entry where id = ${entryId}::uuid and place = 'box'`
       return context.json({ action: "drop", entryId: other?.id ?? entryId, key, marker })
     }
@@ -284,7 +346,8 @@ export const registerNasAgentRoutes = (
         seen_at = now()
       where id = ${targetId}::uuid and assignee_user_id = ${device.assigneeUserId}::uuid
     `
-    if (marker.length > 0) await ensureBackupDir(sql, targetId, row.destDir, nasId, device.assigneeUserId)
+    if (marker.length > 0)
+      await ensureBackupDir(sql, targetId, row.destDir, nasId, device.assigneeUserId)
     if (targetId !== entryId) {
       await sql`delete from box_share_entry where id = ${entryId}::uuid and place = 'box'`
     }
@@ -298,12 +361,17 @@ export const registerNasAgentRoutes = (
       name?: string
       nasId?: string
     } | null
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     const directory = (body?.directory ?? "").trim()
     const name = (body?.name ?? "").trim()
     const nasId = body?.nasId ?? ""
     if (device === null) return context.body(null, 401)
-    if (!dirNameOk(directory)) return context.json({ error: "invalid_payload", message: "请选择目录" }, 400)
+    if (!dirNameOk(directory))
+      return context.json({ error: "invalid_payload", message: "请选择目录" }, 400)
     if (!fileNameOk(name) || !/^[0-9a-f-]{36}$/i.test(nasId)) {
       return context.json({ error: "invalid_payload", message: "云机名无效" }, 400)
     }
@@ -326,7 +394,12 @@ export const registerNasAgentRoutes = (
     if (row === undefined || !nasDeleteKeyOk(row.nasKey)) {
       return context.json({ error: "entry_not_found", message: "没有这个备份" }, 404)
     }
-    return context.json({ entryId: row.id, nasKey: row.nasKey, sha256: row.sha256, sizeBytes: Number(row.sizeBytes) })
+    return context.json({
+      entryId: row.id,
+      nasKey: row.nasKey,
+      sha256: row.sha256,
+      sizeBytes: Number(row.sizeBytes),
+    })
   })
 
   app.post("/agent/backup-nas-extras", async (context) => {
@@ -336,12 +409,17 @@ export const registerNasAgentRoutes = (
       name?: string
       nasId?: string
     } | null
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     const directory = (body?.directory ?? "").trim()
     const name = (body?.name ?? "").trim()
     const nasId = body?.nasId ?? ""
     if (device === null) return context.body(null, 401)
-    if (!dirNameOk(directory)) return context.json({ error: "invalid_payload", message: "请选择目录" }, 400)
+    if (!dirNameOk(directory))
+      return context.json({ error: "invalid_payload", message: "请选择目录" }, 400)
     if (!fileNameOk(name) || !/^[0-9a-f-]{36}$/i.test(nasId)) {
       return context.json({ error: "invalid_payload", message: "云机名无效" }, 400)
     }
@@ -360,7 +438,8 @@ export const registerNasAgentRoutes = (
       order by saved_at desc nulls last, seen_at desc
     `
     const kept = rows.find((row) => nasDeleteKeyOk(row.nasKey))
-    if (kept === undefined) return context.json({ error: "entry_not_found", message: "没有这个备份" }, 404)
+    if (kept === undefined)
+      return context.json({ error: "entry_not_found", message: "没有这个备份" }, 404)
     return context.json({
       extras: rows.filter((row) => row.id !== kept.id && nasDeleteKeyOk(row.nasKey)),
       kept: { id: kept.id, name: kept.name, nasKey: kept.nasKey },
@@ -368,8 +447,15 @@ export const registerNasAgentRoutes = (
   })
 
   app.post("/agent/backup-nas-removed", async (context) => {
-    const body = (await context.req.json().catch(() => null)) as { boxId?: string; entryId?: string } | null
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const body = (await context.req.json().catch(() => null)) as {
+      boxId?: string
+      entryId?: string
+    } | null
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     const entryId = body?.entryId ?? ""
     if (device === null) return context.body(null, 401)
     if (!/^[0-9a-f-]{36}$/i.test(entryId)) return context.json({ error: "invalid_payload" }, 400)
@@ -382,7 +468,11 @@ export const registerNasAgentRoutes = (
     if (leaving?.nasId && nasDeleteKeyOk(leaving.nasKey)) {
       const directory = leaving.nasKey.slice(0, leaving.nasKey.indexOf("/"))
       const card = await ownCard(sql, cipher, repository, device.assigneeUserId, leaving.nasId)
-      if (card?.bucket === "backup" && directory !== device.assigneeUserId && dirNameOk(directory)) {
+      if (
+        card?.bucket === "backup" &&
+        directory !== device.assigneeUserId &&
+        dirNameOk(directory)
+      ) {
         await ensureBackupDir(sql, entryId, directory, leaving.nasId, device.assigneeUserId)
       }
     }
@@ -399,7 +489,11 @@ export const registerNasAgentRoutes = (
       nasId?: string
       objects?: { key?: string; size?: number }[]
     } | null
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     const nasId = body?.nasId ?? ""
     const objects = body?.objects ?? []
     if (device === null) return context.body(null, 401)
@@ -408,7 +502,8 @@ export const registerNasAgentRoutes = (
     }
     const card = await ownCard(sql, cipher, repository, device.assigneeUserId, nasId)
     const mapped = card === null ? null : boxDirForNasBucket(card.bucket)
-    if (card === null || mapped === null) return context.json({ error: "entry_not_found", message: "NAS未配置" }, 404)
+    if (card === null || mapped === null)
+      return context.json({ error: "entry_not_found", message: "NAS未配置" }, 404)
     const prefix = `${device.assigneeUserId}/`
     const scanId = await ensureScan(sql, device.deviceId)
     let stored = 0
@@ -456,11 +551,22 @@ export const registerNasAgentRoutes = (
   })
 
   app.post("/agent/nas-delete-items", async (context) => {
-    const body = (await context.req.json().catch(() => null)) as { boxId?: string; entryIds?: string[] } | null
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const body = (await context.req.json().catch(() => null)) as {
+      boxId?: string
+      entryIds?: string[]
+    } | null
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     const entryIds = [...new Set(body?.entryIds ?? [])]
     if (device === null) return context.body(null, 401)
-    if (entryIds.length === 0 || entryIds.length > 200 || !entryIds.every((id) => /^[0-9a-f-]{36}$/i.test(id))) {
+    if (
+      entryIds.length === 0 ||
+      entryIds.length > 200 ||
+      !entryIds.every((id) => /^[0-9a-f-]{36}$/i.test(id))
+    ) {
       return context.json({ error: "invalid_payload" }, 400)
     }
     const rows = await sql<{ id: string; nasId: string; nasKey: string }[]>`
@@ -480,15 +586,23 @@ export const registerNasAgentRoutes = (
       const bucket = cards.get(row.nasId)
       if (bucket !== "pictures" && bucket !== "videos" && bucket !== "backup") continue
       const directory = row.nasKey.slice(0, row.nasKey.indexOf("/"))
-      const marker = bucket === "backup" && directory !== device.assigneeUserId ? `${directory}/` : ""
+      const marker =
+        bucket === "backup" && directory !== device.assigneeUserId ? `${directory}/` : ""
       items.push({ id: row.id, marker, nasId: row.nasId, nasKey: row.nasKey })
     }
     return context.json({ items })
   })
 
   app.post("/agent/nas-dir-item", async (context) => {
-    const body = (await context.req.json().catch(() => null)) as { boxId?: string; entryId?: string } | null
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const body = (await context.req.json().catch(() => null)) as {
+      boxId?: string
+      entryId?: string
+    } | null
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     const entryId = body?.entryId ?? ""
     if (device === null) return context.body(null, 401)
     if (!/^[0-9a-f-]{36}$/i.test(entryId)) return context.json({ error: "invalid_payload" }, 400)
@@ -499,7 +613,12 @@ export const registerNasAgentRoutes = (
         and assignee_user_id = ${device.assigneeUserId}::uuid
     `
     const row = rows[0]
-    if (row === undefined || row.nasKey !== `${row.name}/` || row.name === device.assigneeUserId || !dirNameOk(row.name)) {
+    if (
+      row === undefined ||
+      row.nasKey !== `${row.name}/` ||
+      row.name === device.assigneeUserId ||
+      !dirNameOk(row.name)
+    ) {
       return context.json({ error: "entry_not_found" }, 404)
     }
     const card = await ownCard(sql, cipher, repository, device.assigneeUserId, row.nasId)
@@ -513,13 +632,21 @@ export const registerNasAgentRoutes = (
         and split_part(nas_key, '/', 3) = ''
       limit 1
     `
-    if (files.length > 0) return context.json({ error: "not_empty", message: "目录里还有备份" }, 409)
+    if (files.length > 0)
+      return context.json({ error: "not_empty", message: "目录里还有备份" }, 409)
     return context.json({ id: entryId, nasId: row.nasId, nasKey: row.nasKey })
   })
 
   app.post("/agent/nas-dir-removed", async (context) => {
-    const body = (await context.req.json().catch(() => null)) as { boxId?: string; entryId?: string } | null
-    const device = await agentBox(sql, bearer(context.req.header("authorization")), body?.boxId ?? "")
+    const body = (await context.req.json().catch(() => null)) as {
+      boxId?: string
+      entryId?: string
+    } | null
+    const device = await agentBox(
+      sql,
+      bearer(context.req.header("authorization")),
+      body?.boxId ?? "",
+    )
     const entryId = body?.entryId ?? ""
     if (device === null) return context.body(null, 401)
     if (!/^[0-9a-f-]{36}$/i.test(entryId)) return context.json({ error: "invalid_payload" }, 400)
@@ -541,7 +668,8 @@ export const registerNasAgentRoutes = (
         and split_part(nas_key, '/', 3) = ''
       limit 1
     `
-    if (files.length > 0) return context.json({ error: "not_empty", message: "目录里还有备份" }, 409)
+    if (files.length > 0)
+      return context.json({ error: "not_empty", message: "目录里还有备份" }, 409)
     await sql`
       delete from box_share_entry
       where id = ${entryId}::uuid and place = 'nas' and kind = 'dir'

@@ -11,8 +11,12 @@ describe("dispatch run status", () => {
         { priority: 0, repeat: 0, stage: 2, status: "failed" },
       ]),
     ).toBe("replaying")
-    expect(accountRunStatus([{ priority: 0, repeat: 0, stage: 0, status: "running" }])).toBe("running")
-    expect(accountRunStatus([{ priority: 0, repeat: 0, stage: 0, status: "failed" }])).toBe("failed")
+    expect(accountRunStatus([{ priority: 0, repeat: 0, stage: 0, status: "running" }])).toBe(
+      "running",
+    )
+    expect(accountRunStatus([{ priority: 0, repeat: 0, stage: 0, status: "failed" }])).toBe(
+      "failed",
+    )
     expect(
       accountRunStatus([
         { priority: 0, repeat: 0, stage: 0, status: "succeeded" },

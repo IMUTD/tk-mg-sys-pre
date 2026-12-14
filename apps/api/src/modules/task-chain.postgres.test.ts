@@ -297,7 +297,7 @@ describe("task chains", () => {
         headers: { cookie: env.cookie },
       })
       const rows = ((await listed.json()) as { items: { chainName: string }[] }).items
-      expect(rows.some((item) => item.chainName === "登录 → 养号 ×3 → 发布")).toBe(true)
+      expect(rows.some((item) => item.chainName === "早班改")).toBe(true)
 
       const claim = async () => {
         const response = await env.send("/agent/tasks/claim?boxId=box-one&wait=0", {}, "agent")
@@ -313,7 +313,7 @@ describe("task chains", () => {
         }
       }
       const firstClaim = await claim()
-      expect(firstClaim?.name).toBe("登录")
+      expect(firstClaim?.name).toBe("登录 第 1/3 步 节点跳跃")
       expect(firstClaim?.stagePosition).toBe(1)
       expect(firstClaim?.stageCount).toBe(3)
       expect(firstClaim?.repeatIndex).toBe(1)
@@ -336,7 +336,7 @@ describe("task chains", () => {
       select status from execution_task_step where task_id = ${firstClaim.task_id}::uuid order by sequence`
       expect(loginSteps.map((item) => item.status)).toEqual(["succeeded", "skipped", "skipped"])
       const warmClaim = await claim()
-      expect(warmClaim?.name).toBe("养号")
+      expect(warmClaim?.name).toBe("养号 第 1/1 步 导出节点(扩展)")
       expect(warmClaim?.repeatIndex).toBe(1)
       expect(warmClaim?.repeatCount).toBe(3)
       if (warmClaim === undefined || warmClaim === null) throw new Error("missing warm")
@@ -430,7 +430,7 @@ describe("task chains", () => {
       })
       const legacyClaim = await claim()
       expect(legacyClaim).toMatchObject({
-        name: "单链",
+        name: "单链 第 1/1 步 导出节点(扩展)",
         repeatCount: 1,
         repeatIndex: 1,
         stageCount: 1,
@@ -586,7 +586,7 @@ describe("task chains", () => {
       from operation_dispatch_step s
       join operation_dispatch_item i on i.id = s.item_id
       where i.dispatch_id = ${collapsed.id}::uuid and s.stage_position = 1`
-      expect(collapsedCounts).toEqual([{ count: 2 }])
+      expect([...collapsedCounts]).toEqual([{ count: 2 }])
     },
     60000,
   )
