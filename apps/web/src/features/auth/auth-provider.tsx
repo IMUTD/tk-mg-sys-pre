@@ -6,6 +6,7 @@ import {
   apiSessionGeneration,
 } from "../../lib/api/access-events"
 import type { AuthApi, SessionState } from "../../lib/api/auth-api"
+import { resetChains } from "../behaviors/chain-store"
 
 type AuthContextValue = {
   readonly api: AuthApi
@@ -37,6 +38,7 @@ export const AuthProvider = ({ api, children }: AuthProviderProps): ReactNode =>
       if (generation !== apiSessionGeneration()) return
       if (event.kind === "unauthenticated") {
         advanceApiSession()
+        resetChains()
         queryClient.setQueryData(["auth", "session"], { kind: "unauthenticated" })
         queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth" })
       } else {
@@ -73,8 +75,10 @@ export const AuthProvider = ({ api, children }: AuthProviderProps): ReactNode =>
   useEffect(() => {
     if (session.kind === "loading" || session.kind === "unavailable") return
     const account = session.kind === "authenticated" ? session.user.userId : ""
-    if (previousAccount.current !== undefined && previousAccount.current !== account)
+    if (previousAccount.current !== undefined && previousAccount.current !== account) {
       advanceApiSession()
+      resetChains()
+    }
     previousAccount.current = account
   }, [session])
 

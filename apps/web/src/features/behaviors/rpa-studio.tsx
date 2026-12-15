@@ -1,5 +1,6 @@
 import { App, Button, Card, Input, Select, Switch, theme } from "antd"
 import { type MutableRefObject, type ReactNode, useEffect, useId, useRef, useState } from "react"
+import { apiFetch } from "../../lib/api/api-fetch"
 import { useAuth } from "../auth/auth-provider"
 import { type NasCard, readNasCards } from "../storage/nas-s3"
 import { SaveChainDialog } from "./chain-list"
@@ -297,15 +298,21 @@ export const RpaStudio = ({
     if (!nasWatch.includes(":on")) return
     let cancelled = false
     const load = async (): Promise<void> => {
-      const response = await fetch("/api/storage/configuration", { credentials: "same-origin" })
-      if (!response.ok) {
+      try {
+        const response = await apiFetch("/api/storage/configuration", {
+          credentials: "same-origin",
+        })
+        if (!response.ok) {
+          if (!cancelled) setNasNote("没有读到 NAS 配置")
+          return
+        }
+        const cards = readNasCards(await response.json()).filter((card) => card.bucket.length > 0)
+        if (cancelled) return
+        setNasCards(cards)
+        setNasNote(cards.length === 0 ? "NAS未配置" : "")
+      } catch {
         if (!cancelled) setNasNote("没有读到 NAS 配置")
-        return
       }
-      const cards = readNasCards(await response.json()).filter((card) => card.bucket.length > 0)
-      if (cancelled) return
-      setNasCards(cards)
-      setNasNote(cards.length === 0 ? "NAS未配置" : "")
     }
     void load()
     return () => {
@@ -320,24 +327,28 @@ export const RpaStudio = ({
     }
     let cancelled = false
     const loadDirs = async (): Promise<void> => {
-      const lists = await Promise.all(
-        cards.map(async (card) => {
-          const response = await fetch(
-            `/api/share-nas-directories?nasId=${encodeURIComponent(card.id)}`,
-            {
-              credentials: "same-origin",
-            },
-          )
-          if (!response.ok) return []
-          const body = (await response.json()) as { directories?: string[] }
-          return (body.directories ?? []).map((directory) => ({
-            directory,
-            name: card.name,
-            nasId: card.id,
-          }))
-        }),
-      )
-      if (!cancelled) setBackupDirs(lists.flat())
+      try {
+        const lists = await Promise.all(
+          cards.map(async (card) => {
+            const response = await apiFetch(
+              `/api/share-nas-directories?nasId=${encodeURIComponent(card.id)}`,
+              {
+                credentials: "same-origin",
+              },
+            )
+            if (!response.ok) return []
+            const body = (await response.json()) as { directories?: string[] }
+            return (body.directories ?? []).map((directory) => ({
+              directory,
+              name: card.name,
+              nasId: card.id,
+            }))
+          }),
+        )
+        if (!cancelled) setBackupDirs(lists.flat())
+      } catch {
+        // Ignore transient network errors when refreshing optional backup directories.
+      }
     }
     void loadDirs()
     return () => {

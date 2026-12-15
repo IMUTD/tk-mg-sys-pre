@@ -1,6 +1,7 @@
 import { Button, Modal, Space, Table } from "antd"
 import { type ReactNode, useEffect, useState } from "react"
 
+import { apiFetch } from "../../lib/api/api-fetch"
 import type { NasCard } from "./nas-s3"
 
 type NasListProps = {
@@ -33,25 +34,33 @@ export const NasObjectList = ({ card, onClose }: NasListProps): ReactNode => {
     let cancelled = false
     const load = async (): Promise<void> => {
       setLoading(true)
-      const response = await fetch(
-        `/api/storage/nas-entries?nasId=${encodeURIComponent(card.id)}`,
-        {
-          credentials: "same-origin",
-        },
-      )
-      const payload = (await response.json().catch(() => null)) as {
-        items?: ListedObject[]
-        message?: string
-      } | null
-      if (cancelled) return
-      setLoading(false)
-      if (!response.ok || payload === null || !Array.isArray(payload.items)) {
-        setItems([])
-        setNote(payload?.message ?? "没读到表")
-        return
+      try {
+        const response = await apiFetch(
+          `/api/storage/nas-entries?nasId=${encodeURIComponent(card.id)}`,
+          {
+            credentials: "same-origin",
+          },
+        )
+        const payload = (await response.json().catch(() => null)) as {
+          items?: ListedObject[]
+          message?: string
+        } | null
+        if (cancelled) return
+        if (!response.ok || payload === null || !Array.isArray(payload.items)) {
+          setItems([])
+          setNote(payload?.message ?? "没读到表")
+          return
+        }
+        setItems(payload.items)
+        setNote(payload.items.length === 0 ? "表里还没有这个目录的文件" : "")
+      } catch {
+        if (!cancelled) {
+          setItems([])
+          setNote("没读到表")
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
       }
-      setItems(payload.items)
-      setNote(payload.items.length === 0 ? "表里还没有这个目录的文件" : "")
     }
     void load()
     return () => {
@@ -62,17 +71,22 @@ export const NasObjectList = ({ card, onClose }: NasListProps): ReactNode => {
   const refresh = async (): Promise<void> => {
     if (card === null) return
     setLoading(true)
-    const response = await fetch("/api/storage/nas-refresh", {
-      body: JSON.stringify({ nasId: card.id }),
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    })
-    const payload = (await response.json().catch(() => null)) as { queued?: boolean } | null
-    setLoading(false)
-    setNote(
-      payload?.queued === true ? "已让一台在线盒子去列这个目录" : "没有在线盒子，列表保持原样",
-    )
+    try {
+      const response = await apiFetch("/api/storage/nas-refresh", {
+        body: JSON.stringify({ nasId: card.id }),
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      })
+      const payload = (await response.json().catch(() => null)) as { queued?: boolean } | null
+      setNote(
+        payload?.queued === true ? "已让一台在线盒子去列这个目录" : "没有在线盒子，列表保持原样",
+      )
+    } catch {
+      setNote("刷新请求失败，请稍后再试")
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (

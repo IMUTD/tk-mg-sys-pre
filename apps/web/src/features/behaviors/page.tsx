@@ -243,7 +243,7 @@ export const BehaviorsPage = ({ canDelete, canWrite }: BehaviorsPageProps): Reac
     setMapNote("正在整理节点")
     void (async () => {
       try {
-        const response = await fetch("/api/tasks", {
+        const response = await apiFetch("/api/tasks", {
           body: JSON.stringify({
             deviceId: device.deviceId,
             indexNum: device.indexNum,
@@ -260,7 +260,9 @@ export const BehaviorsPage = ({ canDelete, canWrite }: BehaviorsPageProps): Reac
         }
         for (let attempt = 0; attempt < 60; attempt += 1) {
           if (!liveMapRef.current || ticket !== mapTicket.current) return
-          const poll = await fetch(`/api/tasks/${created.taskId}`, { credentials: "same-origin" })
+          const poll = await apiFetch(`/api/tasks/${created.taskId}`, {
+            credentials: "same-origin",
+          })
           if (!poll.ok || ticket !== mapTicket.current) {
             if (ticket === mapTicket.current && liveMapRef.current) setMapNote("节点整理失败")
             return

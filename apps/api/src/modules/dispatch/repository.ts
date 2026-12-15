@@ -1584,22 +1584,9 @@ export const createDispatchRepository = (
 
   const repository = {
     options: async (groupId: string, administratorId: string | null) => {
-      const [
-        pools,
-        devices,
-        proxyTags,
-        textTags,
-        chains,
-        accountGroups,
-        accountTags,
-        boxGroups,
-        boxRemarks,
-        proxyGroups,
-        proxyRemarks,
-        accounts,
-        proxies,
-        texts,
-      ] = await Promise.all([
+      // Run in small batches (<=3 concurrent queries) and derive group/tag facets from loaded rows
+      // instead of bursting 14 simultaneous queries against the connection pool.
+      const [pools, devices, chains] = await Promise.all([
         sql<{ id: string; key: string }[]>`
           select id::text as id, key from operation_account_pool
           where group_id = ${groupId}::uuid and deleted_at is null
@@ -1616,12 +1603,6 @@ export const createDispatchRepository = (
               select 1 from device_group_history h where h.device_id = d.id and h.group_id = d.group_id
             )
           order by d.host, d.id`,
-        sql<{ tag: string }[]>`
-          select distinct tag from operation_proxy, unnest(tags) as tag
-          where group_id = ${groupId}::uuid and status = 'ready' order by tag`,
-        sql<{ category: string }[]>`
-          select distinct category from operation_resource
-          where group_id = ${groupId}::uuid and category <> '' order by category`,
         administratorId === null
           ? Promise.resolve(
               [] as {
@@ -1651,14 +1632,11 @@ export const createDispatchRepository = (
                 parameters, param_scopes as "paramScopes", param_sources as "paramSources", remarks
               from behavior_chain where administrator_id = ${administratorId}::uuid
               order by updated_at desc`,
-        sql<{ name: string }[]>`
-          select distinct coalesce(tags[1], '') as name from operation_account
-          where group_id = ${groupId}::uuid and not deleted and coalesce(tags[1], '') <> ''
-          order by name`,
-        sql<{ name: string }[]>`
-          select distinct tag as name from operation_account, unnest(tags[2:cardinality(tags)]) as tag
-          where group_id = ${groupId}::uuid and not deleted and tag <> ''
-          order by name`,
+      ])
+      const [textTags, boxGroups, boxRemarks] = await Promise.all([
+        sql<{ category: string }[]>`
+          select distinct category from operation_resource
+          where group_id = ${groupId}::uuid and category <> '' order by category`,
         sql<{ name: string }[]>`
           select distinct l.name from device d
           join business_label l on l.id = d.box_group_id
@@ -1670,24 +1648,26 @@ export const createDispatchRepository = (
           join business_label l on l.id = r.label_id
           where d.group_id = ${groupId}::uuid and l.scope = 'device' and l.kind = 'remark'
           order by l.name`,
-        sql<{ name: string }[]>`
-          select distinct coalesce(tags[1], '') as name from operation_proxy
-          where group_id = ${groupId}::uuid and status = 'ready' and coalesce(tags[1], '') <> ''
-          order by name`,
-        sql<{ name: string }[]>`
-          select distinct btrim(part.name) as name from operation_proxy,
-            unnest(string_to_array(btrim(coalesce(note, '')), ${"\u001e"})) as part(name)
-          where group_id = ${groupId}::uuid and status = 'ready' and btrim(part.name) <> ''
-          order by name`,
+      ])
+      const [accounts, proxyRows, texts] = await Promise.all([
         sql<{ group: string; id: string; identifier: string; tags: string[] | null }[]>`
           select id::text as id, identifier, coalesce(tags[1], '') as "group",
             coalesce(tags[2:cardinality(tags)], '{}'::text[]) as tags
           from operation_account
           where group_id = ${groupId}::uuid and not deleted
           order by identifier, id`,
-        sql<{ address: string; group: string; id: string; name: string; note: string }[]>`
+        sql<
+          {
+            address: string
+            group: string
+            id: string
+            name: string
+            note: string
+            tags: string[] | null
+          }[]
+        >`
           select id::text as id, name, endpoint as address, coalesce(tags[1], '') as "group",
-            coalesce(note, '') as note
+            coalesce(note, '') as note, coalesce(tags, '{}'::text[]) as tags
           from operation_proxy
           where group_id = ${groupId}::uuid and status = 'ready'
           order by name, id`,
@@ -1700,6 +1680,29 @@ export const createDispatchRepository = (
           where group_id = ${groupId}::uuid and status <> 'inactive'
           order by created_at, id`,
       ])
+      const sortStrings = (values: Iterable<string>) => [...new Set(values)].sort()
+      const accountGroups = sortStrings(
+        accounts.map((row) => row.group).filter((value) => value.length > 0),
+      ).map((name) => ({ name }))
+      const accountTags = sortStrings(
+        accounts.flatMap((row) => (row.tags ?? []).filter((value) => value.length > 0)),
+      ).map((name) => ({ name }))
+      const proxyTags = sortStrings(
+        proxyRows.flatMap((row) => (row.tags ?? []).filter((value) => value.length > 0)),
+      ).map((tag) => ({ tag }))
+      const proxyGroups = sortStrings(
+        proxyRows.map((row) => row.group).filter((value) => value.length > 0),
+      ).map((name) => ({ name }))
+      const proxyRemarks = sortStrings(
+        proxyRows.flatMap((row) =>
+          row.note
+            .trim()
+            .split("\u001e")
+            .map((part) => part.trim())
+            .filter((part) => part.length > 0),
+        ),
+      ).map((name) => ({ name }))
+      const proxies = proxyRows.map(({ tags: _tags, ...rest }) => rest)
       const taskChainRows =
         administratorId === null
           ? []
@@ -2350,15 +2353,15 @@ export const createDispatchRepository = (
               segmentTasks.set(key, laterTask(segmentTasks.get(key) ?? null, task))
             }
             const chosen = latest
+            const planByStep = new Map(
+              plan.map((row) => [`${row.stage}:${row.repeat}:${row.sequence}`, row]),
+            )
             const latestSteps =
               chosen === null
                 ? []
                 : (executedOf.get(chosen.id) ?? []).flatMap((step) => {
-                    const source = plan.find(
-                      (row) =>
-                        row.sequence === step.sequence &&
-                        row.stage === chosen.stage &&
-                        row.repeat === chosen.repeat,
+                    const source = planByStep.get(
+                      `${chosen.stage}:${chosen.repeat}:${step.sequence}`,
                     )
                     return source === undefined
                       ? []

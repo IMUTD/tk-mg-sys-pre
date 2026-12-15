@@ -1,5 +1,6 @@
 import { type QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
-import type { ReactNode } from "react"
+import { Spin } from "antd"
+import { type ComponentType, lazy, type ReactNode, Suspense } from "react"
 import {
   BrowserRouter,
   MemoryRouter,
@@ -12,45 +13,11 @@ import {
 
 import { PageGuard, ProtectedRoute } from "../components/layout/protected-route"
 import { QueryErrorBoundary } from "../components/layout/query-error-boundary"
-import { AccountPoolListPage } from "../features/account-pool/list-page"
-import { AccountsListPage } from "../features/accounts/list-page"
-import { AuditPage } from "../features/audit/page"
 import { AuthProvider, useAuth } from "../features/auth/auth-provider"
 import { LoginPage } from "../features/auth/login-page"
-import { BehaviorsPage } from "../features/behaviors/page"
-import { BoxOrdersPage } from "../features/box-service/orders-page"
-import { BoxServicePage } from "../features/box-service/page"
-import { CustomerPage } from "../features/customers/page"
 import { createDevicesApi } from "../features/devices/api"
-import { DeviceControlPage } from "../features/devices/control-page"
-import { DeviceCreatePage } from "../features/devices/create-page"
-import { DeviceListPage } from "../features/devices/list-page"
-import { DevicePreviewPage } from "../features/devices/preview-page"
-import { IdentityPlatformRoute } from "../features/identity-verification/route"
-import { MallInvoicesPage } from "../features/mall/invoices-page"
-import { MallOrdersPage } from "../features/mall/orders-page"
-import { MallRecordsPage } from "../features/mall/records-page"
-import { MallRedeemPage } from "../features/mall/redeem-page"
 import { createMembersApi } from "../features/members/api"
-import { MemberPage } from "../features/members/page"
-import { AccountTransferPage } from "../features/merchant/accounts-page"
-import { MerchantInvoicesPage } from "../features/merchant/invoices-page"
-import { MerchantOrdersPage } from "../features/merchant/orders-page"
-import { MerchantProductsPage } from "../features/merchant/products-page"
-import { ProxyTransferPage } from "../features/merchant/proxies-page"
-import { MerchantRechargePage } from "../features/merchant/recharge-page"
-import { OverviewPage } from "../features/overview/page"
-import { ProfilePage } from "../features/profile/page"
-import { ProxiesListPage } from "../features/proxies/list-page"
-import { RegistrationResourceListPage } from "../features/registration-resources/list-page"
-import { ResourcesListPage } from "../features/resources/list-page"
-import { RobotsPage } from "../features/robots/page"
-import { StoragePage } from "../features/storage/page"
-import { StudioPage } from "../features/studio/page"
-import { DispatchListPage } from "../features/tasks/dispatch-page"
-import { VideoPoolPage } from "../features/video-pool/page"
-import { VideoResourcesPage } from "../features/video-resources/page"
-import type { SessionUser } from "../lib/api/auth-api"
+import type { AuthApi, SessionUser } from "../lib/api/auth-api"
 import { assertNever } from "../lib/assert-never"
 import { canDeletePage, canViewPage, isPlatformUser, PageKey } from "../lib/pages"
 import { AntdApp } from "./antd-app"
@@ -58,7 +25,108 @@ import { createQueryClient } from "./query-client"
 
 export type { AuthApi } from "../lib/api/auth-api"
 
-import type { AuthApi } from "../lib/api/auth-api"
+const lazyNamed = <Module extends Record<string, unknown>, Key extends keyof Module & string>(
+  loader: () => Promise<Module>,
+  exportName: Key,
+) =>
+  lazy(async () => ({
+    default: (await loader())[exportName] as ComponentType<Record<string, never>>,
+  })) as unknown as Module[Key]
+
+const AccountPoolListPage = lazyNamed(
+  () => import("../features/account-pool/list-page"),
+  "AccountPoolListPage",
+)
+const AccountsListPage = lazyNamed(
+  () => import("../features/accounts/list-page"),
+  "AccountsListPage",
+)
+const AuditPage = lazyNamed(() => import("../features/audit/page"), "AuditPage")
+const BehaviorsPage = lazyNamed(() => import("../features/behaviors/page"), "BehaviorsPage")
+const BoxOrdersPage = lazyNamed(
+  () => import("../features/box-service/orders-page"),
+  "BoxOrdersPage",
+)
+const BoxServicePage = lazyNamed(() => import("../features/box-service/page"), "BoxServicePage")
+const CustomerPage = lazyNamed(() => import("../features/customers/page"), "CustomerPage")
+const DeviceControlPage = lazyNamed(
+  () => import("../features/devices/control-page"),
+  "DeviceControlPage",
+)
+const DeviceCreatePage = lazyNamed(
+  () => import("../features/devices/create-page"),
+  "DeviceCreatePage",
+)
+const DeviceListPage = lazyNamed(() => import("../features/devices/list-page"), "DeviceListPage")
+const DevicePreviewPage = lazyNamed(
+  () => import("../features/devices/preview-page"),
+  "DevicePreviewPage",
+)
+const IdentityPlatformRoute = lazyNamed(
+  () => import("../features/identity-verification/route"),
+  "IdentityPlatformRoute",
+)
+const MallInvoicesPage = lazyNamed(
+  () => import("../features/mall/invoices-page"),
+  "MallInvoicesPage",
+)
+const MallOrdersPage = lazyNamed(() => import("../features/mall/orders-page"), "MallOrdersPage")
+const MallRecordsPage = lazyNamed(() => import("../features/mall/records-page"), "MallRecordsPage")
+const MallRedeemPage = lazyNamed(() => import("../features/mall/redeem-page"), "MallRedeemPage")
+const MemberPage = lazyNamed(() => import("../features/members/page"), "MemberPage")
+const AccountTransferPage = lazyNamed(
+  () => import("../features/merchant/accounts-page"),
+  "AccountTransferPage",
+)
+const MerchantInvoicesPage = lazyNamed(
+  () => import("../features/merchant/invoices-page"),
+  "MerchantInvoicesPage",
+)
+const MerchantOrdersPage = lazyNamed(
+  () => import("../features/merchant/orders-page"),
+  "MerchantOrdersPage",
+)
+const MerchantProductsPage = lazyNamed(
+  () => import("../features/merchant/products-page"),
+  "MerchantProductsPage",
+)
+const ProxyTransferPage = lazyNamed(
+  () => import("../features/merchant/proxies-page"),
+  "ProxyTransferPage",
+)
+const MerchantRechargePage = lazyNamed(
+  () => import("../features/merchant/recharge-page"),
+  "MerchantRechargePage",
+)
+const OverviewPage = lazyNamed(() => import("../features/overview/page"), "OverviewPage")
+const ProfilePage = lazyNamed(() => import("../features/profile/page"), "ProfilePage")
+const ProxiesListPage = lazyNamed(() => import("../features/proxies/list-page"), "ProxiesListPage")
+const RegistrationResourceListPage = lazyNamed(
+  () => import("../features/registration-resources/list-page"),
+  "RegistrationResourceListPage",
+)
+const ResourcesListPage = lazyNamed(
+  () => import("../features/resources/list-page"),
+  "ResourcesListPage",
+)
+const RobotsPage = lazyNamed(() => import("../features/robots/page"), "RobotsPage")
+const StoragePage = lazyNamed(() => import("../features/storage/page"), "StoragePage")
+const StudioPage = lazyNamed(() => import("../features/studio/page"), "StudioPage")
+const DispatchListPage = lazyNamed(
+  () => import("../features/tasks/dispatch-page"),
+  "DispatchListPage",
+)
+const VideoPoolPage = lazyNamed(() => import("../features/video-pool/page"), "VideoPoolPage")
+const VideoResourcesPage = lazyNamed(
+  () => import("../features/video-resources/page"),
+  "VideoResourcesPage",
+)
+
+const RouteLoadingFallback = (): ReactNode => (
+  <div style={{ display: "flex", justifyContent: "center", padding: "64px 0" }}>
+    <Spin />
+  </div>
+)
 
 const pageFlags = (user: SessionUser, path: string) => ({
   canDelete: canDeletePage(user.scope.role, path, user.scope.pages),
@@ -315,150 +383,158 @@ const guarded = (page: string, element: ReactNode): ReactNode => (
 )
 
 const AuthenticatedRoutes = (): ReactNode => (
-  <Routes>
-    <Route element={<ProtectedLayout />}>
-      <Route path="/profile" element={<ProfilePage />} />
-      <Route path="/identity-verification" element={<Navigate replace to="/profile" />} />
-      <Route path="/identity-verifications" element={<IdentityPlatformRoute />} />
-      <Route index element={<Navigate replace to="/overview" />} />
-      <Route path="/overview" element={guarded(PageKey.Overview, <OverviewPage />)} />
-      <Route path="/mall" element={<Navigate replace to="/mall/records" />} />
-      <Route path="/mall/records" element={guarded(PageKey.MallRecords, <MallRecordsPage />)} />
-      <Route path="/mall/orders" element={guarded(PageKey.MallOrders, <MallOrdersPage />)} />
-      <Route path="/mall/invoices" element={guarded(PageKey.MallInvoices, <MallInvoicesPage />)} />
-      <Route path="/mall/redeem" element={guarded(PageKey.MallRedeem, <MallRedeemPage />)} />
-      <Route path="/merchant" element={<Navigate replace to="/merchant/recharges" />} />
-      <Route
-        path="/merchant/products"
-        element={guarded("/merchant/products", <MerchantProductsPage />)}
-      />
-      <Route
-        path="/merchant/recharges"
-        element={guarded("/merchant/recharges", <MerchantRechargePage />)}
-      />
-      <Route
-        path="/merchant/accounts"
-        element={guarded("/merchant/accounts", <AccountTransferPage />)}
-      />
-      <Route
-        path="/merchant/proxies"
-        element={guarded("/merchant/proxies", <ProxyTransferPage />)}
-      />
-      <Route
-        path="/merchant/orders"
-        element={guarded("/merchant/orders", <MerchantOrdersPage />)}
-      />
-      <Route
-        path="/merchant/invoices"
-        element={guarded("/merchant/invoices", <MerchantInvoicesPage />)}
-      />
-      <Route path="/customer-center" element={<Navigate replace to="/customers" />} />
-      <Route path="/customers" element={guarded("/customers", <CustomerPage />)} />
-      <Route path="/studio" element={<Navigate replace to="/studio/video" />} />
-      <Route
-        path="/studio/video"
-        element={guarded(PageKey.StudioVideo, <StudioPage kind="video" />)}
-      />
-      <Route
-        path="/studio/image"
-        element={guarded(PageKey.StudioImage, <StudioPage kind="image" />)}
-      />
-      <Route
-        path="/studio/text"
-        element={guarded(PageKey.StudioText, <StudioPage kind="text" />)}
-      />
-      <Route
-        path="/studio/text-pool"
-        element={guarded(PageKey.StudioTextPool, <ResourcesPage />)}
-      />
-      <Route
-        path="/studio/video-pool"
-        element={guarded(PageKey.StudioVideoPool, <VideoPoolRoute />)}
-      />
-      <Route path="/studio/video-resources" element={<SharedPoolRedirect />} />
-      <Route
-        path="/studio/share-video"
-        element={guarded(
-          PageKey.StudioShareVideo,
-          <VideoResourcesRoute page={PageKey.StudioShareVideo} view="video" />,
-        )}
-      />
-      <Route
-        path="/studio/backup-resources"
-        element={guarded(
-          PageKey.StudioBackupResources,
-          <VideoResourcesRoute page={PageKey.StudioBackupResources} view="backup" />,
-        )}
-      />
-      <Route
-        path="/studio/image-pool"
-        element={guarded(
-          PageKey.StudioImagePool,
-          <VideoResourcesRoute page={PageKey.StudioImagePool} view="image" />,
-        )}
-      />
-      <Route
-        path="/studio/registration"
-        element={guarded(PageKey.StudioRegistration, <RegistrationResourcesPage />)}
-      />
-      <Route
-        path="/registration-resources"
-        element={<Navigate replace to="/studio/registration" />}
-      />
-      <Route path="/operations/resources" element={<Navigate replace to="/studio/text-pool" />} />
-      <Route path="/operations/devices" element={guarded(PageKey.Devices, <DevicesPage />)} />
-      <Route
-        path="/operations/previews"
-        element={guarded(PageKey.CloudPreview, <DevicePreviewPage />)}
-      />
-      <Route
-        path="/operations/box-service"
-        element={guarded(PageKey.BoxService, <BoxServicePage />)}
-      />
-      <Route
-        path="/operations/box-orders"
-        element={guarded(PageKey.BoxOrders, <BoxOrdersPage />)}
-      />
-      <Route
-        path="/operations/devices/:deviceId/control"
-        element={guarded(PageKey.Devices, <DeviceControlPage />)}
-      />
-      <Route
-        path="/operations/devices/new"
-        element={guarded(PageKey.Devices, <DeviceCreateRoute />)}
-      />
-      <Route path="/engineering" element={<Navigate replace to="/engineering/storage" />} />
-      <Route path="/engineering/storage" element={guarded(PageKey.Storage, <StorageRoute />)} />
-      <Route path="/engineering/robots" element={guarded(PageKey.Robots, <RobotsRoute />)} />
-      <Route
-        path="/engineering/behaviors"
-        element={guarded(PageKey.Behaviors, <BehaviorsRoute />)}
-      />
-      <Route path="/operations/storage" element={<Navigate replace to="/engineering/storage" />} />
-      <Route path="/operations/accounts" element={guarded(PageKey.Accounts, <AccountsPage />)} />
-      <Route
-        path="/operations/account-pool"
-        element={guarded(PageKey.AccountPool, <AccountPoolPage />)}
-      />
-      <Route path="/operations/registration" element={<OperationsRegistrationRedirect />} />
-      <Route path="/operations/tasks" element={guarded(PageKey.Tasks, <TasksPage />)} />
-      <Route
-        path="/operations/task-records"
-        element={<Navigate replace to="/operations/tasks" />}
-      />
-      <Route path="/operations/proxies" element={guarded(PageKey.Proxies, <ProxiesPage />)} />
-      <Route
-        path="/operations/configuration/audit"
-        element={<Navigate replace to="/work-logs" />}
-      />
-      <Route path="/work-logs" element={guarded(PageKey.WorkLogs, <AuditPage />)} />
-      <Route path="/members" element={guarded(PageKey.Members, <MemberPage />)} />
-      <Route path="/operations/work-logs" element={<Navigate replace to="/work-logs" />} />
-      <Route path="/operations/members" element={<Navigate replace to="/members" />} />
-    </Route>
-    <Route path="/login" element={<LoginPage />} />
-    <Route path="*" element={<Navigate replace to="/overview" />} />
-  </Routes>
+  <Suspense fallback={<RouteLoadingFallback />}>
+    <Routes>
+      <Route element={<ProtectedLayout />}>
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/identity-verification" element={<Navigate replace to="/profile" />} />
+        <Route path="/identity-verifications" element={<IdentityPlatformRoute />} />
+        <Route index element={<Navigate replace to="/overview" />} />
+        <Route path="/overview" element={guarded(PageKey.Overview, <OverviewPage />)} />
+        <Route path="/mall" element={<Navigate replace to="/mall/records" />} />
+        <Route path="/mall/records" element={guarded(PageKey.MallRecords, <MallRecordsPage />)} />
+        <Route path="/mall/orders" element={guarded(PageKey.MallOrders, <MallOrdersPage />)} />
+        <Route
+          path="/mall/invoices"
+          element={guarded(PageKey.MallInvoices, <MallInvoicesPage />)}
+        />
+        <Route path="/mall/redeem" element={guarded(PageKey.MallRedeem, <MallRedeemPage />)} />
+        <Route path="/merchant" element={<Navigate replace to="/merchant/recharges" />} />
+        <Route
+          path="/merchant/products"
+          element={guarded("/merchant/products", <MerchantProductsPage />)}
+        />
+        <Route
+          path="/merchant/recharges"
+          element={guarded("/merchant/recharges", <MerchantRechargePage />)}
+        />
+        <Route
+          path="/merchant/accounts"
+          element={guarded("/merchant/accounts", <AccountTransferPage />)}
+        />
+        <Route
+          path="/merchant/proxies"
+          element={guarded("/merchant/proxies", <ProxyTransferPage />)}
+        />
+        <Route
+          path="/merchant/orders"
+          element={guarded("/merchant/orders", <MerchantOrdersPage />)}
+        />
+        <Route
+          path="/merchant/invoices"
+          element={guarded("/merchant/invoices", <MerchantInvoicesPage />)}
+        />
+        <Route path="/customer-center" element={<Navigate replace to="/customers" />} />
+        <Route path="/customers" element={guarded("/customers", <CustomerPage />)} />
+        <Route path="/studio" element={<Navigate replace to="/studio/video" />} />
+        <Route
+          path="/studio/video"
+          element={guarded(PageKey.StudioVideo, <StudioPage kind="video" />)}
+        />
+        <Route
+          path="/studio/image"
+          element={guarded(PageKey.StudioImage, <StudioPage kind="image" />)}
+        />
+        <Route
+          path="/studio/text"
+          element={guarded(PageKey.StudioText, <StudioPage kind="text" />)}
+        />
+        <Route
+          path="/studio/text-pool"
+          element={guarded(PageKey.StudioTextPool, <ResourcesPage />)}
+        />
+        <Route
+          path="/studio/video-pool"
+          element={guarded(PageKey.StudioVideoPool, <VideoPoolRoute />)}
+        />
+        <Route path="/studio/video-resources" element={<SharedPoolRedirect />} />
+        <Route
+          path="/studio/share-video"
+          element={guarded(
+            PageKey.StudioShareVideo,
+            <VideoResourcesRoute page={PageKey.StudioShareVideo} view="video" />,
+          )}
+        />
+        <Route
+          path="/studio/backup-resources"
+          element={guarded(
+            PageKey.StudioBackupResources,
+            <VideoResourcesRoute page={PageKey.StudioBackupResources} view="backup" />,
+          )}
+        />
+        <Route
+          path="/studio/image-pool"
+          element={guarded(
+            PageKey.StudioImagePool,
+            <VideoResourcesRoute page={PageKey.StudioImagePool} view="image" />,
+          )}
+        />
+        <Route
+          path="/studio/registration"
+          element={guarded(PageKey.StudioRegistration, <RegistrationResourcesPage />)}
+        />
+        <Route
+          path="/registration-resources"
+          element={<Navigate replace to="/studio/registration" />}
+        />
+        <Route path="/operations/resources" element={<Navigate replace to="/studio/text-pool" />} />
+        <Route path="/operations/devices" element={guarded(PageKey.Devices, <DevicesPage />)} />
+        <Route
+          path="/operations/previews"
+          element={guarded(PageKey.CloudPreview, <DevicePreviewPage />)}
+        />
+        <Route
+          path="/operations/box-service"
+          element={guarded(PageKey.BoxService, <BoxServicePage />)}
+        />
+        <Route
+          path="/operations/box-orders"
+          element={guarded(PageKey.BoxOrders, <BoxOrdersPage />)}
+        />
+        <Route
+          path="/operations/devices/:deviceId/control"
+          element={guarded(PageKey.Devices, <DeviceControlPage />)}
+        />
+        <Route
+          path="/operations/devices/new"
+          element={guarded(PageKey.Devices, <DeviceCreateRoute />)}
+        />
+        <Route path="/engineering" element={<Navigate replace to="/engineering/storage" />} />
+        <Route path="/engineering/storage" element={guarded(PageKey.Storage, <StorageRoute />)} />
+        <Route path="/engineering/robots" element={guarded(PageKey.Robots, <RobotsRoute />)} />
+        <Route
+          path="/engineering/behaviors"
+          element={guarded(PageKey.Behaviors, <BehaviorsRoute />)}
+        />
+        <Route
+          path="/operations/storage"
+          element={<Navigate replace to="/engineering/storage" />}
+        />
+        <Route path="/operations/accounts" element={guarded(PageKey.Accounts, <AccountsPage />)} />
+        <Route
+          path="/operations/account-pool"
+          element={guarded(PageKey.AccountPool, <AccountPoolPage />)}
+        />
+        <Route path="/operations/registration" element={<OperationsRegistrationRedirect />} />
+        <Route path="/operations/tasks" element={guarded(PageKey.Tasks, <TasksPage />)} />
+        <Route
+          path="/operations/task-records"
+          element={<Navigate replace to="/operations/tasks" />}
+        />
+        <Route path="/operations/proxies" element={guarded(PageKey.Proxies, <ProxiesPage />)} />
+        <Route
+          path="/operations/configuration/audit"
+          element={<Navigate replace to="/work-logs" />}
+        />
+        <Route path="/work-logs" element={guarded(PageKey.WorkLogs, <AuditPage />)} />
+        <Route path="/members" element={guarded(PageKey.Members, <MemberPage />)} />
+        <Route path="/operations/work-logs" element={<Navigate replace to="/work-logs" />} />
+        <Route path="/operations/members" element={<Navigate replace to="/members" />} />
+      </Route>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="*" element={<Navigate replace to="/overview" />} />
+    </Routes>
+  </Suspense>
 )
 
 type RouterContentProps = { readonly api: AuthApi }

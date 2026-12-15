@@ -14,6 +14,7 @@ import { createAccountPoolService } from "./modules/account-pool/service"
 import { createPostgresAccountRepository } from "./modules/accounts/repository"
 import { createAccountService } from "./modules/accounts/service"
 import { createPostgresAuditRepository } from "./modules/audit/service"
+import { createRedisLoginRateLimiter } from "./modules/auth/login-rate-limit"
 import { createPostgresAuthRepository } from "./modules/auth/postgres-repository"
 import { createAuthService } from "./modules/auth/service"
 import { registerBoxLink } from "./modules/box-link"
@@ -180,6 +181,8 @@ export const createProductionApp = (config: ProductionAppConfig): ProductionApp 
   const app = createApp({
     identityService,
     authCookieSecure: config.authCookieSecure ?? true,
+    loginRateLimiter: createRedisLoginRateLimiter(redis),
+    systemActorId: config.systemActorId,
     auditRepository,
     auditExplorerRepository: auditRepository,
     accessGroupRepository: memberRepository,

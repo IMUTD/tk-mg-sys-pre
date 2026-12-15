@@ -84,7 +84,7 @@ export const IdentityVerificationPage = ({
   readonly userId: string
   readonly onVerified: () => Promise<void>
   readonly api?: Pick<IdentityApi, "me" | "submit"> &
-    Partial<Pick<IdentityApi, "startFace" | "completeFace">>
+    Partial<Pick<IdentityApi, "startFace" | "completeFace" | "cancelPendingFace">>
   readonly navigateToFace?: (url: string) => void
   readonly facePollMs?: number
 }) => {
@@ -94,6 +94,7 @@ export const IdentityVerificationPage = ({
   const [submitting, setSubmitting] = useState(false)
   const [startingFace, setStartingFace] = useState(false)
   const [confirmingFace, setConfirmingFace] = useState(false)
+  const [cancellingFace, setCancellingFace] = useState(false)
   const [faceNotice, setFaceNotice] = useState("")
   const [qrUrl, setQrUrl] = useState("")
   const [error, setError] = useState("")
@@ -260,6 +261,26 @@ export const IdentityVerificationPage = ({
       setStartingFace(false)
     }
   }
+  const cancelPending = async () => {
+    if (api.cancelPendingFace === undefined || cancellingFace || startingFace || confirmingFace)
+      return
+    setCancellingFace(true)
+    setError("")
+    setFaceNotice("")
+    setQrUrl("")
+    try {
+      await api.cancelPendingFace()
+      setFile(null)
+      setConsent(false)
+      key.current = null
+      await state.refetch()
+    } catch (failure) {
+      setError(identityErrorText(failure))
+      await state.refetch()
+    } finally {
+      setCancellingFace(false)
+    }
+  }
   if (state.isPending)
     return (
       <Spin description="正在读取认证状态…">
@@ -327,11 +348,20 @@ export const IdentityVerificationPage = ({
               </Button>
               {data.faceInProgress && api.completeFace !== undefined && (
                 <Button
-                  disabled={startingFace}
+                  disabled={startingFace || cancellingFace}
                   loading={confirmingFace}
                   onClick={() => void confirmFace()}
                 >
                   查询核验结果
+                </Button>
+              )}
+              {api.cancelPendingFace !== undefined && (
+                <Button
+                  disabled={startingFace || confirmingFace}
+                  loading={cancellingFace}
+                  onClick={() => void cancelPending()}
+                >
+                  重新上传证件
                 </Button>
               )}
             </Space>

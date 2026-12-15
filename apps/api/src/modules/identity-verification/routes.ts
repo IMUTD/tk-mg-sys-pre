@@ -84,6 +84,10 @@ export const registerIdentityRoutes = (
     "/api/identity-verification/face/result",
     endpoint(async (context, userId) => context.json(await service.completeFace(userId))),
   )
+  app.post(
+    "/api/identity-verification/cancel",
+    endpoint(async (context, userId) => context.json(await service.cancelPendingFace(userId))),
+  )
   app.get(
     "/api/identity-verification/attempts/:id",
     endpoint(async (context, userId) =>

@@ -174,12 +174,19 @@ export const MemberDialog = ({
         <Form.Item
           extra={
             isCreate
-              ? "仅用于首次设置登录密码，保存后不会显示或保存可查看副本。"
-              : "留空则不修改密码"
+              ? "至少 8 位密码，仅用于首次设置登录密码，保存后不会显示或保存可查看副本。"
+              : "留空则不修改密码；如需重置请输入至少 8 位密码"
           }
           label={isCreate ? "初始密码" : "重置密码"}
           name="password"
-          rules={isCreate ? [{ message: "请输入密码", required: true }] : []}
+          rules={
+            isCreate
+              ? [
+                  { message: "请输入密码", required: true },
+                  { max: 128, message: "密码长度需在 8 到 128 位之间", min: 8 },
+                ]
+              : [{ max: 128, message: "密码长度需在 8 到 128 位之间", min: 8 }]
+          }
         >
           <Input.Password
             aria-label={isCreate ? "初始密码" : "重置密码"}

@@ -75,15 +75,15 @@ const assertWithinActorPages = (
 
 export const MemberCreateSchema = z.object({
   displayName: z.string().trim().min(1).max(40).optional(),
-  email: z.string().trim().email(),
+  email: z.string().trim().email().max(254),
   groupIds: z.array(GroupIdSchema).max(100).default([]),
-  password: z.string(),
+  password: z.string().min(8).max(128),
   role: RoleSchema,
 })
 export const MemberUpdateSchema = z.object({
   enabled: z.boolean(),
   groupIds: z.array(GroupIdSchema).max(100).optional(),
-  password: z.string().optional(),
+  password: z.string().min(8).max(128).optional(),
   role: RoleSchema,
 })
 export const AccessGroupCreateSchema = z.object({

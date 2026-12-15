@@ -468,3 +468,53 @@ integration("a repeated provider error is recorded once, not on every poll", asy
     status: "pending_face",
   })
 })
+
+integration(
+  "releases expired pending_face bindings after 24 hours and allows self-cancellation",
+  async () => {
+    let now = new Date("2026-11-05T00:00:00Z")
+    const provider: IdentityProvider = {
+      verify: async () => ({
+        status: "verified",
+        name: "张三",
+        number: "11010519491231002X",
+        code: "200",
+        bizCode: "1",
+        requestId: "doc",
+      }),
+      startFace: async () => ({
+        certifyId: "certify-cancel",
+        certifyUrl: "https://t.aliyun.com/face",
+      }),
+      describeFace: async () => ({ status: "passed", requestId: "pass-1" }),
+    }
+    const fixture = await setupIdentity(provider, () => now)
+    database = fixture.database
+    const { service, submit } = fixture
+
+    // 1. Self-cancel frees pending_face and allows re-submission or another user to use the ID
+    await submit(firstUserId, "attempt-self-cancel")
+    expect(await service.getMe(firstUserId)).toMatchObject({ status: "pending_face" })
+    const cancelled = await service.cancelPendingFace(firstUserId)
+    expect(cancelled).toMatchObject({
+      maskedName: null,
+      maskedNumber: null,
+      status: "unverified",
+    })
+
+    // 2. 24-hour auto-expiration releases abandoned pending_face so another user isn't blocked
+    now = new Date(now.getTime() + 65_000)
+    await submit(firstUserId, "attempt-expire")
+    expect(await service.getMe(firstUserId)).toMatchObject({ status: "pending_face" })
+    now = new Date(now.getTime() + 24 * 60 * 60 * 1000 + 1000)
+    expect(await service.cleanupExpired()).toBeGreaterThanOrEqual(1)
+    expect(await service.getMe(firstUserId)).toMatchObject({
+      maskedName: null,
+      maskedNumber: null,
+      status: "unverified",
+    })
+    // Second user can now verify with the same ID number without duplicate_identity conflict
+    const secondAttempt = await submit(secondUserId, "attempt-second-user")
+    expect(secondAttempt.status).toBe("verified")
+  },
+)

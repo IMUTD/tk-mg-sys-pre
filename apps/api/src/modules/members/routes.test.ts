@@ -486,5 +486,31 @@ describe("member routes", () => {
       expect(deletePeer.status).toBe(403)
       await expect(deletePeer.json()).resolves.toEqual({ error: "permission_denied" })
     })
+
+    it("rejects empty, too-short (<8), and oversized (>128) member passwords", async () => {
+      const { app, cookieFor, peer } = await levelApp()
+      const cookie = await cookieFor("primary@example.com")
+      const jsonHeaders = { "Content-Type": "application/json", Cookie: cookie }
+
+      for (const badPassword of ["", "short7!", "x".repeat(129)]) {
+        const created = await app.request("/api/members", {
+          body: JSON.stringify({
+            email: `bad-${badPassword.length}@example.com`,
+            password: badPassword,
+            role: "operator",
+          }),
+          headers: jsonHeaders,
+          method: "POST",
+        })
+        expect(created.status).toBe(400)
+
+        const updated = await app.request(`/api/members/${peer.id}`, {
+          body: JSON.stringify({ enabled: true, password: badPassword, role: "operator" }),
+          headers: jsonHeaders,
+          method: "PATCH",
+        })
+        expect(updated.status).toBe(400)
+      }
+    })
   })
 })

@@ -775,9 +775,15 @@ export const createPostgresWorkerRepository = (
            ${`execution-task:${row.taskId}`}, ${tx.json({ taskId: row.taskId, nextStatus, reason: decision.reason, requestId: actor.requestId })})`
       }
       await tx`update execution_task_device_lease lease set released_at = ${new Date(now)},
-        recovery_reason = 'terminal_confirmed' where released_at is null and expires_at <= ${new Date(now)}
+        recovery_reason = case
+          when exists (
+            select 1 from execution_task task where task.id = lease.task_id and task.status = 'retry_waiting'
+          ) then 'lease_expired'
+          else 'terminal_confirmed'
+        end
+        where released_at is null and expires_at <= ${new Date(now)}
         and exists (select 1 from execution_task task where task.id = lease.task_id
-          and task.status in ('succeeded','failed','cancelled','timed_out'))
+          and task.status in ('succeeded','failed','cancelled','timed_out','retry_waiting'))
         and not exists (select 1 from execution_task_step step where step.task_id = lease.task_id
           and step.submit_started_at is not null and step.status in ('pending','claimed','running'))`
       return rows.map(

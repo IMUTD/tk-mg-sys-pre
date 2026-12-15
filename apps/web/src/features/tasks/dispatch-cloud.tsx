@@ -2,6 +2,7 @@ import { Button, Card, Checkbox, Input } from "antd"
 import { type ReactNode, useEffect, useState } from "react"
 
 import { type FilterMode, FilterModeSwitch } from "../../components/tables/operation-controls"
+import { apiFetch } from "../../lib/api/api-fetch"
 import {
   type BoxRecord,
   boxMatches,
@@ -58,10 +59,10 @@ export const DispatchCloudPick = ({ onChange }: DispatchCloudPickProps): ReactNo
   useEffect(() => {
     let stop = false
     void Promise.all([
-      fetch("/api/devices", { credentials: "same-origin" }).then((response) =>
+      apiFetch("/api/devices", { credentials: "same-origin" }).then((response) =>
         readJson<unknown>(response),
       ),
-      fetch("/api/box-labels", { credentials: "same-origin" }).then((response) =>
+      apiFetch("/api/box-labels", { credentials: "same-origin" }).then((response) =>
         readJson<unknown>(response),
       ),
     ])
@@ -70,7 +71,7 @@ export const DispatchCloudPick = ({ onChange }: DispatchCloudPickProps): ReactNo
         const labels = normalizeLabels(labelRows)
         const pitGroups = await Promise.all(
           nextBoxes.map(async (device) => {
-            const slots = await fetch(`/api/devices/${device.id}/slots?includeEmpty=1`, {
+            const slots = await apiFetch(`/api/devices/${device.id}/slots?includeEmpty=1`, {
               credentials: "same-origin",
             }).then((response) =>
               readJson<

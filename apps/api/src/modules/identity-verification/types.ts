@@ -132,6 +132,7 @@ export type IdentityUnbinding = {
 export interface IdentityService {
   getAccess(userId: UserId): Promise<IdentityAccess>
   getMe(userId: UserId): Promise<IdentitySummary>
+  cancelPendingFace(userId: UserId): Promise<IdentitySummary>
   submit(input: SubmitInput): Promise<Attempt>
   startFace(input: {
     readonly clientType?: FaceClientType | undefined

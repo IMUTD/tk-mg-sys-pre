@@ -11,6 +11,7 @@ const exemptions = new Set([
   "POST /api/identity-verification/attempts",
   "POST /api/identity-verification/face",
   "POST /api/identity-verification/face/result",
+  "POST /api/identity-verification/cancel",
 ])
 
 const uuid = "[0-9a-fA-F-]{36}"

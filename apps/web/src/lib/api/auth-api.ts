@@ -66,8 +66,8 @@ const SessionResponseSchema = z.object({ user: SessionUserSchema })
 const LoginResponseSchema = SessionResponseSchema
 
 export const LoginInputSchema = z.object({
-  email: z.string().email("请输入有效邮箱"),
-  password: z.string().min(1, "请输入密码"),
+  email: z.string().trim().email("请输入有效邮箱").max(254, "邮箱过长"),
+  password: z.string().min(1, "请输入密码").max(128, "密码最多 128 位"),
 })
 export type LoginInput = z.infer<typeof LoginInputSchema>
 
@@ -76,8 +76,12 @@ export type SessionState =
   | { readonly kind: "unauthenticated" }
   | { readonly kind: "unavailable" }
 
+export type LoginResult =
+  | SessionState
+  | { readonly kind: "rate_limited"; readonly retryAfterSeconds?: number }
+
 export interface AuthApi {
-  login(input: LoginInput): Promise<SessionState>
+  login(input: LoginInput): Promise<LoginResult>
   logout(): Promise<void>
   session(): Promise<SessionState>
 }
@@ -125,6 +129,12 @@ export const createAuthApi = (apiBaseUrl = "/api"): AuthApi => {
           user,
         }
       } catch (error) {
+        if (error instanceof HTTPError && error.response.status === 429) {
+          const retryAfter = Number.parseInt(error.response.headers.get("retry-after") ?? "", 10)
+          return Number.isFinite(retryAfter) && retryAfter > 0
+            ? { kind: "rate_limited", retryAfterSeconds: retryAfter }
+            : { kind: "rate_limited" }
+        }
         const recovered = recoverSessionFailure(error)
         if (recovered !== null) {
           return recovered

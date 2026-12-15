@@ -96,6 +96,8 @@ export const identityApi = {
     IdentitySummarySchema.parse(
       await request("identity-verification/face/result", { method: "POST" }),
     ),
+  cancelPendingFace: async () =>
+    IdentitySummarySchema.parse(await request("identity-verification/cancel", { method: "POST" })),
   list: async (params: URLSearchParams) =>
     ListSchema.parse(await request(`platform/identity-verifications?${params}`)),
   history: async (userId: string) =>

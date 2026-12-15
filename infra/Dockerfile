@@ -22,9 +22,11 @@ FROM ghcr.io/sagernet/sing-box:v1.12.12@sha256:2b3c5449f5cae0268a28853193f40ed8a
 FROM oven/bun:1.3.13 AS mihomo
 
 ARG TARGETARCH=amd64
-RUN arch=amd64; if [ "$TARGETARCH" = "arm64" ]; then arch=arm64; fi; \
+RUN arch=amd64; sha=d066f77fd9210d5f280877d4e35fd84f4711c43bd8905335946b9b0b1f128094; \
+    if [ "$TARGETARCH" = "arm64" ]; then arch=arm64; sha=5035df7d6ae01ab33090fe612ec1b98ccc68917f03a97fb62ed474dc0b99cdcc; fi; \
     export MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v1.19.19/mihomo-linux-${arch}-v1.19.19.gz"; \
-    bun -e 'const res = await fetch(process.env.MIHOMO_URL); if (!res.ok) throw new Error(String(res.status)); const packed = new Uint8Array(await res.arrayBuffer()); await Bun.write("/usr/local/bin/mihomo", Bun.gunzipSync(packed))' \
+    export MIHOMO_SHA256="$sha"; \
+    bun -e 'const res = await fetch(process.env.MIHOMO_URL); if (!res.ok) throw new Error(String(res.status)); const packed = new Uint8Array(await res.arrayBuffer()); const actual = new Bun.CryptoHasher("sha256").update(packed).digest("hex"); if (actual !== process.env.MIHOMO_SHA256) throw new Error(`mihomo sha256 mismatch: expected ${process.env.MIHOMO_SHA256}, got ${actual}`); await Bun.write("/usr/local/bin/mihomo", Bun.gunzipSync(packed))' \
  && chmod 755 /usr/local/bin/mihomo
 
 FROM dependencies AS api

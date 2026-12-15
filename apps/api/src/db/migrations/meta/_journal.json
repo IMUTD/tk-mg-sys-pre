@@ -631,6 +631,13 @@
       "when": 1798800000000,
       "tag": "0089_account_pool_crawl",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798886400000,
+      "tag": "0090_performance_indexes",
+      "breakpoints": true
     }
   ]
 }

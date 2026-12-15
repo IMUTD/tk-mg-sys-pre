@@ -1,6 +1,7 @@
 import ky, { HTTPError } from "ky"
 import { z } from "zod"
 
+import { apiFetch } from "../../lib/api/api-fetch"
 import { resolveApiBaseUrl } from "../../lib/api/auth-api"
 
 export const CustomerSchema = z.object({
@@ -60,6 +61,7 @@ export interface CustomersApi {
 export const createCustomersApi = (apiBaseUrl = "/api"): CustomersApi => {
   const client = ky.create({
     credentials: "include",
+    fetch: apiFetch,
     prefixUrl: resolveApiBaseUrl(apiBaseUrl, window.location.href),
     retry: 0,
     timeout: 7_000,

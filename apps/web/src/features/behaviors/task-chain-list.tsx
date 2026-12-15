@@ -1,6 +1,7 @@
 import { App, Button, Card, Form, Input, Modal, Select } from "antd"
 import { type ReactNode, useCallback, useEffect, useState } from "react"
 
+import { apiFetch } from "../../lib/api/api-fetch"
 import { useChains } from "./chain-store"
 import { type ChainStep, stepText } from "./rpa-api"
 
@@ -30,7 +31,7 @@ const readError = async (response: Response): Promise<string> => {
 }
 
 const loadTaskChains = async (): Promise<TaskChain[]> => {
-  const response = await fetch("/api/task-chains", { credentials: "same-origin" })
+  const response = await apiFetch("/api/task-chains", { credentials: "same-origin" })
   if (!response.ok) throw new Error(await readError(response))
   return (await response.json()) as TaskChain[]
 }
@@ -47,12 +48,15 @@ const saveTaskChain = async (
   rows: readonly DraftRow[],
   id?: string,
 ): Promise<void> => {
-  const response = await fetch(id === undefined ? "/api/task-chains" : `/api/task-chains/${id}`, {
-    body: JSON.stringify({ name, stages: rows.map((row) => ({ chainId: row.chainId })) }),
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    method: id === undefined ? "POST" : "PUT",
-  })
+  const response = await apiFetch(
+    id === undefined ? "/api/task-chains" : `/api/task-chains/${id}`,
+    {
+      body: JSON.stringify({ name, stages: rows.map((row) => ({ chainId: row.chainId })) }),
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      method: id === undefined ? "POST" : "PUT",
+    },
+  )
   if (!response.ok) throw new Error(await readError(response))
 }
 
@@ -161,7 +165,7 @@ export const TaskChainList = ({
                           content: `确定删除「${item.name}」吗？删除后无法恢复。`,
                           okText: "确定",
                           onOk: async () => {
-                            const response = await fetch(`/api/task-chains/${item.id}`, {
+                            const response = await apiFetch(`/api/task-chains/${item.id}`, {
                               credentials: "same-origin",
                               method: "DELETE",
                             })

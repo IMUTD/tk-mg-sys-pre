@@ -1,5 +1,6 @@
 import ky, { HTTPError } from "ky"
 import { z } from "zod"
+import { apiFetch } from "../../lib/api/api-fetch"
 import { resolveApiBaseUrl } from "../../lib/api/auth-api"
 import { formatTime, money, type PointRecord, pointsText, type ShopOrder } from "./catalog"
 
@@ -290,6 +291,7 @@ const toShopOrder = (order: MallOrderRecord): ShopOrder => {
 export const createApiClient = (apiBaseUrl: string) =>
   ky.create({
     credentials: "include",
+    fetch: apiFetch,
     prefixUrl: resolveApiBaseUrl(apiBaseUrl, window.location.href),
     retry: 0,
     timeout: 40000,

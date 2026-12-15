@@ -69,8 +69,8 @@ export const mockBehaviorApi = () => {
         updatedAt: timestamp,
       })
     }
-    if (init?.method === "PUT" && path.startsWith("/api/behavior-chains/")) {
-      const payload = UpdateChainSchema.parse(JSON.parse(String(init.body)))
+    if (method === "PUT" && path.startsWith("/api/behavior-chains/")) {
+      const payload = UpdateChainSchema.parse(JSON.parse(body))
       const id = path.slice("/api/behavior-chains/".length)
       const current = chains.find((item) => item.id === id)
       return Response.json({

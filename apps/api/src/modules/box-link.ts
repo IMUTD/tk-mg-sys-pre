@@ -1248,21 +1248,30 @@ export const registerBoxLink = (
     console.error("agent_task listen failed")
   })
   const holder = presenceHolder()
+  let maintenanceRunning = false
   const cleanup = setInterval(() => {
     const now = Date.now()
     for (const [key, frame] of frames) if (now - frame.at > 15000) frames.delete(key)
-    void sql`delete from device_watch where expires_at < now()`.catch((error: unknown) => {
-      console.error("device watch cleanup failed", sqlState(error))
-    })
+    if (maintenanceRunning || stopping) return
+    maintenanceRunning = true
     void (async () => {
-      if (!(await tryAcquirePresenceLease(sql, holder))) return
-      await markBoxesWithoutHeartbeat(sql)
-    })().catch((error: unknown) => {
-      console.error("box presence update failed", sqlState(error))
-    })
-    void recoverBoxTasks(sql).catch(() => {
-      console.error("box task recovery failed")
-    })
+      try {
+        if (!(await tryAcquirePresenceLease(sql, holder))) return
+        await sql`delete from device_watch where expires_at < now()`.catch((error: unknown) => {
+          console.error("device watch cleanup failed", sqlState(error))
+        })
+        await markBoxesWithoutHeartbeat(sql).catch((error: unknown) => {
+          console.error("box presence update failed", sqlState(error))
+        })
+        await recoverBoxTasks(sql).catch(() => {
+          console.error("box task recovery failed")
+        })
+      } catch (error: unknown) {
+        console.error("box maintenance failed", sqlState(error))
+      } finally {
+        maintenanceRunning = false
+      }
+    })()
   }, 5000)
 
   app.use("/agent/*", async (context, next) => {

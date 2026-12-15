@@ -108,7 +108,11 @@ bun -e '
   assert(edgeNginx.includes("X-Forwarded-Proto $scheme;"), "Edge HTTPS Nginx template must overwrite X-Forwarded-Proto at the TLS boundary");
   assert(edgeNginx.includes("client_max_body_size 3m;") && edgeNginx.includes("client_max_body_size 6m;"), "Edge HTTPS Nginx template must include 3m and 6m upload limits");
   assert(edgeNginx.includes("location = /agent/mail-code") && edgeNginx.includes("proxy_buffering off;") && edgeNginx.includes("proxy_read_timeout 1860s;"), "Edge HTTPS Nginx template must stream /agent/mail-code with 1860s read timeout");
-' "$test_root/compose.json" "$script_dir/../.github/workflows/deploy.yml" "$tag_one" "$script_dir/../.github/workflows/ci.yml" "$test_root/workflow.sh" "$script_dir/nginx.conf" "$script_dir/nginx.edge-https.conf.example"
+  const identityBlock = edgeNginx.match(/location = \/api\/identity-verification\/attempts \{[\s\S]*?\}/)?.[0] ?? "";
+  assert(identityBlock.includes("Strict-Transport-Security") && identityBlock.includes("X-Content-Type-Options") && identityBlock.includes("X-Frame-Options"), "Edge Nginx identity location must repeat server-level security headers when using add_header");
+  const dockerfile = await Bun.file(process.argv[8]).text();
+  assert(dockerfile.includes("MIHOMO_SHA256") && dockerfile.includes("CryptoHasher(\"sha256\")"), "Dockerfile must verify mihomo archive SHA-256 checksum before extraction");
+' "$test_root/compose.json" "$script_dir/../.github/workflows/deploy.yml" "$tag_one" "$script_dir/../.github/workflows/ci.yml" "$test_root/workflow.sh" "$script_dir/nginx.conf" "$script_dir/nginx.edge-https.conf.example" "$script_dir/Dockerfile"
 
 mkdir "$test_root/bin"
 export DEPLOY_TEST_LOG="$test_root/docker.log"

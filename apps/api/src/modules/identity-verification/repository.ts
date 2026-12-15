@@ -44,6 +44,7 @@ export type Actor = {
   readonly displayName: string
 }
 export const FACE_TTL_MS = 35 * 60_000
+export const PENDING_FACE_TTL_MS = 24 * 60 * 60_000
 export type Binding = {
   readonly status: IdentityStatus
   readonly version: number
@@ -56,6 +57,13 @@ export type Binding = {
   readonly verifiedAt: Date | null
   readonly faceCertifyId?: string | null
   readonly faceStartedAt?: Date | null
+  readonly updatedAt?: Date | null
+}
+export const isPendingFaceExpired = (binding: Binding, now: Date): boolean => {
+  if (binding.status !== "pending_face") return false
+  const anchor = binding.faceStartedAt ?? binding.updatedAt ?? null
+  if (anchor === null) return false
+  return now.getTime() - anchor.getTime() >= PENDING_FACE_TTL_MS
 }
 const systemActorEmail =
   /^system-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@(?:execution\.internal|tk-mg\.internal)$/i
@@ -83,7 +91,7 @@ export const bindingByUser = async (
 ): Promise<Binding> => {
   const rows = await sql<
     Binding[]
-  >`select status,version,current_attempt_id as "currentAttemptId",encrypted_name as "encryptedName",encrypted_number as "encryptedNumber",masked_name as "maskedName",masked_number as "maskedNumber",last_error_code as "lastErrorCode",verified_at as "verifiedAt",face_certify_id as "faceCertifyId",face_started_at as "faceStartedAt" from admin_identity_verification where user_id=${userId} ${lock ? sql`for update` : sql``}`
+  >`select status,version,current_attempt_id as "currentAttemptId",encrypted_name as "encryptedName",encrypted_number as "encryptedNumber",masked_name as "maskedName",masked_number as "maskedNumber",last_error_code as "lastErrorCode",verified_at as "verifiedAt",face_certify_id as "faceCertifyId",face_started_at as "faceStartedAt",updated_at as "updatedAt" from admin_identity_verification where user_id=${userId} ${lock ? sql`for update` : sql``}`
   return (
     rows[0] ?? {
       status: "unverified",
@@ -97,6 +105,7 @@ export const bindingByUser = async (
       verifiedAt: null,
       faceCertifyId: null,
       faceStartedAt: null,
+      updatedAt: null,
     }
   )
 }
@@ -162,10 +171,42 @@ export const writeAudit = async (
 ): Promise<void> => {
   await sql`insert into audit_event(id,actor_id,target,action,outcome,metadata) values (${crypto.randomUUID()},${actorId},${target},${action},${outcome},${sql.json(metadata)})`
 }
+export const releasePendingFace = async (
+  tx: IdentitySql,
+  userId: string,
+  now: Date,
+  reason: "expired" | "cancelled",
+): Promise<boolean> => {
+  const updated = await tx<{ readonly version: number }[]>`
+    update admin_identity_verification
+    set status='unverified',
+        version=version+1,
+        current_attempt_id=null,
+        encrypted_name=null,
+        encrypted_number=null,
+        cert_no_hmac=null,
+        hmac_key_version=null,
+        masked_name=null,
+        masked_number=null,
+        verified_at=null,
+        face_certify_id=null,
+        face_started_at=null,
+        last_error_code=null,
+        updated_at=${now}
+    where user_id=${userId} and status='pending_face'
+    returning version
+  `
+  if (updated.length === 0) return false
+  await writeAudit(tx, userId, userId, `identity.pending_face.${reason}`, "success", {
+    version: updated[0]?.version ?? null,
+  })
+  return true
+}
+
 export const expireForUser = async (sql: Sql, userId: string, now: Date): Promise<number> =>
   sql.begin(async (tx) => {
     await actorById(tx, userId, true)
-    await bindingByUser(tx, userId, true)
+    const binding = await bindingByUser(tx, userId, true)
     await tx`update identity_verification_attempt set request_fingerprint=null where user_id=${userId} and request_fingerprint is not null and started_at<=${new Date(now.getTime() - 86400000)}`
     const rows = await tx<
       { readonly id: string }[]
@@ -177,5 +218,9 @@ export const expireForUser = async (sql: Sql, userId: string, now: Date): Promis
         errorCode: "identity_provider_timeout",
       })
     }
-    return rows.length
+    let releasedPendingFace = 0
+    if (isPendingFaceExpired(binding, now)) {
+      if (await releasePendingFace(tx, userId, now, "expired")) releasedPendingFace = 1
+    }
+    return rows.length + releasedPendingFace
   })

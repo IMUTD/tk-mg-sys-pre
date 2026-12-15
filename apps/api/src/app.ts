@@ -12,6 +12,7 @@ import type { AccountService } from "./modules/accounts/service"
 import { registerAuditRoutes } from "./modules/audit/routes"
 import type { AuditExplorerRepository, AuditRepository } from "./modules/audit/service"
 import { withIdentityAccess } from "./modules/auth/identity-session"
+import type { LoginRateLimiter } from "./modules/auth/login-rate-limit"
 import { registerAuthRoutes } from "./modules/auth/routes"
 import type { AuthService } from "./modules/auth/service"
 import { registerDeviceCommandRoutes } from "./modules/device-commands/routes"
@@ -39,6 +40,8 @@ import type { TaskExecutionService } from "./modules/task-execution/service"
 type AppOptions = {
   readonly identityService?: IdentityService
   readonly authCookieSecure?: boolean
+  readonly loginRateLimiter?: LoginRateLimiter
+  readonly systemActorId?: string
   readonly auditExplorerRepository?: AuditExplorerRepository
   readonly auditRepository?: AuditRepository
   readonly authService?: AuthService
@@ -73,7 +76,11 @@ export const createApp = (options: AppOptions = {}): Hono => {
       registerIdentityGate(app, authService)
       registerIdentityRoutes(app, { authService, service: options.identityService })
     }
-    registerAuthRoutes(app, authService, options.authCookieSecure ?? true)
+    registerAuthRoutes(app, authService, options.authCookieSecure ?? true, {
+      auditRepository: options.auditRepository,
+      loginRateLimiter: options.loginRateLimiter,
+      systemActorId: options.systemActorId,
+    })
     registerFoundationAccessRoutes(
       app,
       authService,

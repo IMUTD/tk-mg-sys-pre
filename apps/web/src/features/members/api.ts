@@ -22,15 +22,15 @@ export const MemberSchema = z
 export type Member = z.infer<typeof MemberSchema>
 export const MemberCreateSchema = z.object({
   displayName: z.string().trim().min(1).max(40),
-  email: z.string().email(),
+  email: z.string().trim().email().max(254),
   groupIds: z.array(z.string().uuid()).min(1).optional(),
-  password: z.string(),
+  password: z.string().min(8).max(128),
   role: RoleSchema,
 })
 export type MemberCreate = z.infer<typeof MemberCreateSchema>
 export const MemberUpdateSchema = z.object({
   enabled: z.boolean(),
-  password: z.string().optional(),
+  password: z.string().min(8).max(128).optional(),
   role: RoleSchema,
 })
 export type MemberUpdate = z.infer<typeof MemberUpdateSchema>

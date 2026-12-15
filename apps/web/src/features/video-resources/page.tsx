@@ -12,7 +12,7 @@ import {
   Tabs,
   Tag,
 } from "antd"
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { filteredRowSelection } from "../../components/tables/filtered-selection"
 import { apiFetch } from "../../lib/api/api-fetch"
@@ -213,14 +213,27 @@ export const VideoResourcesPage = ({
   const [targetDirectory, setTargetDirectory] = useState("")
   const [sending, setSending] = useState(false)
   const [scanning, setScanning] = useState(false)
+  const unmountControllerRef = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    unmountControllerRef.current = controller
+    return () => {
+      controller.abort()
+    }
+  }, [])
 
   const load = useCallback(async () => {
-    const query = backup ? "bucket=backup" : `category=${category}`
-    const response = await apiFetch(`/api/share-files?${query}`, { credentials: "same-origin" })
-    if (!response.ok) return
-    const body = (await response.json()) as { boxes: ShareBox[]; nas?: NasGroup[] }
-    setBoxes(body.boxes)
-    setNasGroups(body.nas ?? [])
+    try {
+      const query = backup ? "bucket=backup" : `category=${category}`
+      const response = await apiFetch(`/api/share-files?${query}`, { credentials: "same-origin" })
+      if (!response.ok || unmountControllerRef.current?.signal.aborted) return
+      const body = (await response.json()) as { boxes: ShareBox[]; nas?: NasGroup[] }
+      if (unmountControllerRef.current?.signal.aborted) return
+      setBoxes(body.boxes)
+      setNasGroups(body.nas ?? [])
+    } catch {
+      // Ignore transient load failures; periodic refresh or manual scan will recover.
+    }
   }, [backup, category])
 
   useEffect(() => {
@@ -235,15 +248,21 @@ export const VideoResourcesPage = ({
     if (nasBucket.length === 0) return
     let cancelled = false
     const loadCards = async (): Promise<void> => {
-      const response = await fetch("/api/storage/configuration", { credentials: "same-origin" })
-      if (!response.ok || cancelled) return
-      const payload = (await response.json()) as { items?: NasChoice[] }
-      const cards = (payload.items ?? []).filter((item) => item.bucket === nasBucket)
-      if (cancelled) return
-      setNasCards(cards)
-      setNasId((current) =>
-        cards.some((item) => item.id === current) ? current : (cards[0]?.id ?? ""),
-      )
+      try {
+        const response = await apiFetch("/api/storage/configuration", {
+          credentials: "same-origin",
+        })
+        if (!response.ok || cancelled) return
+        const payload = (await response.json()) as { items?: NasChoice[] }
+        const cards = (payload.items ?? []).filter((item) => item.bucket === nasBucket)
+        if (cancelled) return
+        setNasCards(cards)
+        setNasId((current) =>
+          cards.some((item) => item.id === current) ? current : (cards[0]?.id ?? ""),
+        )
+      } catch {
+        // Ignore transient network errors when loading NAS cards.
+      }
     }
     void loadCards()
     return () => {
@@ -267,15 +286,22 @@ export const VideoResourcesPage = ({
     setNasDir("")
     setNasDirNew("")
     setNasOpen(true)
-    const response = await fetch(`/api/share-nas-directories?nasId=${encodeURIComponent(nasId)}`, {
-      credentials: "same-origin",
-    })
-    if (!response.ok) {
+    try {
+      const response = await apiFetch(
+        `/api/share-nas-directories?nasId=${encodeURIComponent(nasId)}`,
+        {
+          credentials: "same-origin",
+        },
+      )
+      if (!response.ok) {
+        setNasDirs([])
+        return
+      }
+      const body = (await response.json()) as { directories?: string[] }
+      setNasDirs(body.directories ?? [])
+    } catch {
       setNasDirs([])
-      return
     }
-    const body = (await response.json()) as { directories?: string[] }
-    setNasDirs(body.directories ?? [])
   }
 
   const moveToNas = async (directory: string): Promise<void> => {
@@ -289,109 +315,141 @@ export const VideoResourcesPage = ({
       ),
     ]
     if (nasId.length === 0 || deviceIds.length === 0) return
+    const signal = unmountControllerRef.current?.signal
+    const waitWithAbort = (ms: number): Promise<boolean> =>
+      new Promise((resolve) => {
+        if (signal?.aborted) {
+          resolve(false)
+          return
+        }
+        const onAbort = () => {
+          window.clearTimeout(timer)
+          resolve(false)
+        }
+        const timer = window.setTimeout(() => {
+          signal?.removeEventListener("abort", onAbort)
+          resolve(true)
+        }, ms)
+        signal?.addEventListener("abort", onAbort, { once: true })
+      })
     setSending(true)
-    const scanResponse = await fetch("/api/share-scans", {
-      body: JSON.stringify(backup ? { deviceIds, scope: "backup" } : { deviceIds }),
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    })
-    if (!scanResponse.ok) {
-      setSending(false)
-      message.error("扫描没有下发")
-      return
-    }
-    const scanBody = (await scanResponse.json()) as { scans: ScanReply[] }
-    const started = new Set(
-      scanBody.scans
-        .filter(
-          (item) =>
-            (item.status === "pending" || item.status === "running") && item.deviceId !== undefined,
-        )
-        .map((item) => item.deviceId ?? ""),
-    )
-    if (started.size === 0) {
-      setSending(false)
-      reportScan(scanBody.scans, message)
-      return
-    }
-    const deadline = Date.now() + 10 * 60 * 1000
-    let freshBoxes: ShareBox[] | null = null
-    while (Date.now() < deadline) {
-      await new Promise((resolve) => window.setTimeout(resolve, 2000))
-      const response = await fetch(
-        backup ? "/api/share-files?bucket=backup" : `/api/share-files?category=${category}`,
-        {
-          credentials: "same-origin",
-        },
-      )
-      if (!response.ok) continue
-      const body = (await response.json()) as { boxes: ShareBox[]; nas?: NasGroup[] }
-      setBoxes(body.boxes)
-      setNasGroups(body.nas ?? [])
-      const pending = body.boxes.some(
-        (box) =>
-          started.has(box.deviceId) &&
-          (box.scanStatus === "pending" || box.scanStatus === "running"),
-      )
-      if (!pending) {
-        freshBoxes = body.boxes
-        break
+    try {
+      const scanResponse = await apiFetch("/api/share-scans", {
+        body: JSON.stringify(backup ? { deviceIds, scope: "backup" } : { deviceIds }),
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+        ...(signal === undefined ? {} : { signal }),
+      })
+      if (signal?.aborted) return
+      if (!scanResponse.ok) {
+        message.error("扫描没有下发")
+        return
       }
-    }
-    if (freshBoxes === null) {
-      setSending(false)
-      message.error("扫描还没结束，没有转入 NAS")
-      return
-    }
-    const fileIds: string[] = []
-    for (const box of freshBoxes) {
-      if (!started.has(box.deviceId) || box.scanStatus === "failed") continue
-      for (const dir of box.directories) {
-        for (const file of dir.files) {
-          if (ids.includes(file.id)) fileIds.push(file.id)
+      const scanBody = (await scanResponse.json()) as { scans: ScanReply[] }
+      const started = new Set(
+        scanBody.scans
+          .filter(
+            (item) =>
+              (item.status === "pending" || item.status === "running") &&
+              item.deviceId !== undefined,
+          )
+          .map((item) => item.deviceId ?? ""),
+      )
+      if (started.size === 0) {
+        reportScan(scanBody.scans, message)
+        return
+      }
+      const deadline = Date.now() + 10 * 60 * 1000
+      let freshBoxes: ShareBox[] | null = null
+      while (Date.now() < deadline) {
+        if (!(await waitWithAbort(2000)) || signal?.aborted) return
+        const response = await apiFetch(
+          backup ? "/api/share-files?bucket=backup" : `/api/share-files?category=${category}`,
+          {
+            credentials: "same-origin",
+            ...(signal === undefined ? {} : { signal }),
+          },
+        )
+        if (signal?.aborted) return
+        if (response.status === 401 || response.status === 403) return
+        if (!response.ok) continue
+        const body = (await response.json()) as { boxes: ShareBox[]; nas?: NasGroup[] }
+        if (signal?.aborted) return
+        setBoxes(body.boxes)
+        setNasGroups(body.nas ?? [])
+        const pending = body.boxes.some(
+          (box) =>
+            started.has(box.deviceId) &&
+            (box.scanStatus === "pending" || box.scanStatus === "running"),
+        )
+        if (!pending) {
+          freshBoxes = body.boxes
+          break
         }
       }
+      if (signal?.aborted) return
+      if (freshBoxes === null) {
+        message.error("扫描还没结束，没有转入 NAS")
+        return
+      }
+      const fileIds: string[] = []
+      for (const box of freshBoxes) {
+        if (!started.has(box.deviceId) || box.scanStatus === "failed") continue
+        for (const dir of box.directories) {
+          for (const file of dir.files) {
+            if (ids.includes(file.id)) fileIds.push(file.id)
+          }
+        }
+      }
+      if (fileIds.length === 0) {
+        message.error("没有可转入 NAS 的文件")
+        return
+      }
+      const response = await apiFetch("/api/share-nas-transfers", {
+        body: JSON.stringify({ directory, fileIds, nasId }),
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+        ...(signal === undefined ? {} : { signal }),
+      })
+      if (signal?.aborted) return
+      if (!response.ok) {
+        message.error("没有转到 NAS")
+        return
+      }
+      message.success("已下发，盒子会先核对再传入 NAS，然后删除盒子上的那一份")
+      setSelected([])
+    } catch {
+      if (!signal?.aborted) message.error("转入 NAS 失败")
+    } finally {
+      if (!signal?.aborted) setSending(false)
     }
-    if (fileIds.length === 0) {
-      setSending(false)
-      message.error("没有可转入 NAS 的文件")
-      return
-    }
-    const response = await fetch("/api/share-nas-transfers", {
-      body: JSON.stringify({ directory, fileIds, nasId }),
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    })
-    setSending(false)
-    if (!response.ok) {
-      message.error("没有转到 NAS")
-      return
-    }
-    message.success("已下发，盒子会先核对再传入 NAS，然后删除盒子上的那一份")
-    setSelected([])
   }
 
   const removeNas = async (): Promise<void> => {
-    const response = await fetch("/api/share-nas-deletes", {
-      body: JSON.stringify({ fileIds: nasChosen }),
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    })
-    if (!response.ok) {
+    try {
+      const response = await apiFetch("/api/share-nas-deletes", {
+        body: JSON.stringify({ fileIds: nasChosen }),
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      })
+      if (!response.ok) {
+        message.error("没有删掉")
+        return
+      }
+      const body = (await response.json()) as { queued?: boolean }
+      if (body.queued !== true) {
+        message.error("没有在线盒子")
+        return
+      }
+      message.success("已下发，盒子会删掉 NAS 上的文件，然后去掉列表里的记录")
+      setNasSelected([])
+      setNasWatch(true)
+    } catch {
       message.error("没有删掉")
-      return
     }
-    const body = (await response.json()) as { queued?: boolean }
-    if (body.queued !== true) {
-      message.error("没有在线盒子")
-      return
-    }
-    message.success("已下发，盒子会删掉 NAS 上的文件，然后去掉列表里的记录")
-    setNasSelected([])
-    setNasWatch(true)
   }
 
   const askRemoveNas = (): void => {
@@ -406,27 +464,31 @@ export const VideoResourcesPage = ({
   }
 
   const removeDirectory = async (entryId: string): Promise<void> => {
-    const response = await fetch("/api/share-nas-directory-deletes", {
-      body: JSON.stringify({ entryId }),
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    })
-    if (response.status === 409) {
-      message.error("目录里还有备份")
-      return
-    }
-    if (!response.ok) {
+    try {
+      const response = await apiFetch("/api/share-nas-directory-deletes", {
+        body: JSON.stringify({ entryId }),
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      })
+      if (response.status === 409) {
+        message.error("目录里还有备份")
+        return
+      }
+      if (!response.ok) {
+        message.error("没有删掉")
+        return
+      }
+      const body = (await response.json()) as { queued?: boolean }
+      if (body.queued !== true) {
+        message.error("没有在线盒子")
+        return
+      }
+      message.success("已下发，盒子会先删掉目录，确认找不到后再去掉列表里的记录")
+      setNasWatch(true)
+    } catch {
       message.error("没有删掉")
-      return
     }
-    const body = (await response.json()) as { queued?: boolean }
-    if (body.queued !== true) {
-      message.error("没有在线盒子")
-      return
-    }
-    message.success("已下发，盒子会先删掉目录，确认找不到后再去掉列表里的记录")
-    setNasWatch(true)
   }
 
   const askRemoveDirectory = (entryId: string, name: string): void => {
@@ -468,52 +530,62 @@ export const VideoResourcesPage = ({
 
   const scan = async (): Promise<void> => {
     setScanning(true)
-    const response = await apiFetch(
-      "/api/share-scans",
-      backup
-        ? {
-            body: JSON.stringify({ scope: "backup" }),
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json" },
-            method: "POST",
-          }
-        : { credentials: "same-origin", method: "POST" },
-    )
-    setScanning(false)
-    if (!response.ok) {
+    try {
+      const response = await apiFetch(
+        "/api/share-scans",
+        backup
+          ? {
+              body: JSON.stringify({ scope: "backup" }),
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json" },
+              method: "POST",
+            }
+          : { credentials: "same-origin", method: "POST" },
+      )
+      if (!response.ok) {
+        message.error("扫描没有下发")
+        return
+      }
+      const body = (await response.json()) as { scans: ScanReply[] }
+      reportScan(body.scans, message)
+      await load()
+    } catch {
       message.error("扫描没有下发")
-      return
+    } finally {
+      setScanning(false)
     }
-    const body = (await response.json()) as { scans: ScanReply[] }
-    reportScan(body.scans, message)
-    await load()
   }
 
   const transfer = async (): Promise<void> => {
     setSending(true)
-    const response = await apiFetch("/api/share-transfers", {
-      body: JSON.stringify({
-        fileIds: selected,
-        targetDeviceId,
-        targetDirectory: targetDirectory.trim(),
-      }),
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    })
-    setSending(false)
-    if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as { error?: string } | null
-      message.error(body?.error === "service_expired" ? <ServiceExpiredNotice /> : "转移没有下发")
-      return
+    try {
+      const response = await apiFetch("/api/share-transfers", {
+        body: JSON.stringify({
+          fileIds: selected,
+          targetDeviceId,
+          targetDirectory: targetDirectory.trim(),
+        }),
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      })
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null
+        message.error(body?.error === "service_expired" ? <ServiceExpiredNotice /> : "转移没有下发")
+        return
+      }
+      message.success(
+        backup
+          ? "转移任务已下发，对应盒子领到后会复制文件"
+          : "转移任务已下发，对应盒子领到后会搬运文件",
+      )
+      setOpen(false)
+      setSelected([])
+    } catch {
+      message.error("转移没有下发")
+    } finally {
+      setSending(false)
     }
-    message.success(
-      backup
-        ? "转移任务已下发，对应盒子领到后会复制文件"
-        : "转移任务已下发，对应盒子领到后会搬运文件",
-    )
-    setOpen(false)
-    setSelected([])
   }
 
   return (

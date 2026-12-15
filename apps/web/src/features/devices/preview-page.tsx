@@ -6,6 +6,7 @@ import {
   type FilterMode,
   FilterModeSwitch,
 } from "../../components/tables/operation-controls"
+import { apiFetch } from "../../lib/api/api-fetch"
 import { LabelFilterRow, usageLabel } from "../labels/filter-row"
 import "./devices.css"
 
@@ -175,15 +176,15 @@ const loadCatalog = async (): Promise<{
   readonly remarks: LabelItem[]
 }> => {
   const [deviceRows, labelRows] = await Promise.all([
-    readJson<unknown>(await fetch("/api/devices", { credentials: "same-origin" })),
-    readJson<unknown>(await fetch("/api/box-labels", { credentials: "same-origin" })),
+    readJson<unknown>(await apiFetch("/api/devices", { credentials: "same-origin" })),
+    readJson<unknown>(await apiFetch("/api/box-labels", { credentials: "same-origin" })),
   ])
   const boxes = normalizeBoxes(deviceRows)
   const labels = normalizeLabels(labelRows)
   const pitGroups = await Promise.all(
     boxes.map(async (device) => {
       const slots = await readJson<Slot[]>(
-        await fetch(`/api/devices/${device.id}/slots`, { credentials: "same-origin" }),
+        await apiFetch(`/api/devices/${device.id}/slots`, { credentials: "same-origin" }),
       )
       if (slots === null) return []
       return slots.map((slot) => ({
@@ -301,15 +302,24 @@ export const DevicePreviewPage = (): ReactNode => {
         }
         await Promise.all(
           [...groups].map(async ([deviceId, indexes]) => {
-            await fetch(`/api/devices/${deviceId}/watch`, {
+            const watch = await apiFetch(`/api/devices/${deviceId}/watch`, {
               body: JSON.stringify({ indexNums: indexes }),
               credentials: "same-origin",
               headers: { "content-type": "application/json" },
               method: "POST",
             })
-            const slots = await readJson<Slot[]>(
-              await fetch(`/api/devices/${deviceId}/slots`, { credentials: "same-origin" }),
-            )
+            if (watch.status === 401 || watch.status === 403) {
+              stop = true
+              return
+            }
+            const slotsResponse = await apiFetch(`/api/devices/${deviceId}/slots`, {
+              credentials: "same-origin",
+            })
+            if (slotsResponse.status === 401 || slotsResponse.status === 403) {
+              stop = true
+              return
+            }
+            const slots = await readJson<Slot[]>(slotsResponse)
             if (stop || slots === null) return
             const byIndex = new Map(slots.map((slot) => [slot.index, slot]))
             setPits((existing) =>
@@ -329,6 +339,8 @@ export const DevicePreviewPage = (): ReactNode => {
             )
           }),
         )
+      } catch {
+        // Ignore transient network errors while watching device slots.
       } finally {
         running = false
       }
@@ -356,9 +368,16 @@ export const DevicePreviewPage = (): ReactNode => {
         await Promise.all(
           live.map(async (pit) => {
             const key = pitKey(pit)
-            const frame = await fetch(`/api/frames?deviceId=${pit.deviceId}&index=${pit.index}`, {
-              credentials: "same-origin",
-            })
+            const frame = await apiFetch(
+              `/api/frames?deviceId=${pit.deviceId}&index=${pit.index}`,
+              {
+                credentials: "same-origin",
+              },
+            )
+            if (frame.status === 401 || frame.status === 403) {
+              stop = true
+              return
+            }
             if (stop || !frame.ok || frame.status === 204) return
             const blob = await frame.blob()
             if (stop || blob.size === 0) return
@@ -369,6 +388,8 @@ export const DevicePreviewPage = (): ReactNode => {
             if (!stop) setPreviews((existing) => ({ ...existing, [key]: next }))
           }),
         )
+      } catch {
+        // Ignore transient network errors while polling preview frames.
       } finally {
         running = false
       }

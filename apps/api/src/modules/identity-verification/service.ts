@@ -9,6 +9,9 @@ import {
   attemptsBy,
   bindingByUser,
   expireForUser,
+  isPendingFaceExpired,
+  PENDING_FACE_TTL_MS,
+  releasePendingFace,
   requirePlatform,
   requireSelf,
   summary,
@@ -44,11 +47,28 @@ export const createIdentityService = (dependencies: IdentityDependencies): Ident
       const actor = await actorById(sql, userId)
       requireSelf(actor)
       let binding = await bindingByUser(sql, userId)
-      if (config.mode !== "off" && binding.status === "verifying") {
+      if (
+        config.mode !== "off" &&
+        (binding.status === "verifying" || isPendingFaceExpired(binding, now))
+      ) {
         await expireForUser(sql, userId, now)
         binding = await bindingByUser(sql, userId)
       }
       return summary(actor, binding, config, now, cipher)
+    },
+    cancelPendingFace: async (userId) => {
+      const now = clock()
+      const actor = await sql.begin(async (tx) => {
+        const lockedActor = await actorById(tx, userId, true)
+        requireSelf(lockedActor)
+        const binding = await bindingByUser(tx, userId, true)
+        if (binding.status === "verified") throw new IdentityError("already_verified", 409)
+        if (binding.status === "pending_face") {
+          await releasePendingFace(tx, userId, now, "cancelled")
+        }
+        return lockedActor
+      })
+      return summary(actor, await bindingByUser(sql, userId), config, now, cipher)
     },
     submit: async (input) => {
       if (!input.consentAccepted || input.consentVersion !== ConsentVersion)
@@ -100,8 +120,14 @@ export const createIdentityService = (dependencies: IdentityDependencies): Ident
         clearTimeout(timeout)
       }
     },
-    startFace: (input) => startFaceVerification(dependencies, input),
-    completeFace: (userId) => completeFaceVerification(dependencies, userId),
+    startFace: async (input) => {
+      await expireForUser(sql, input.userId, clock())
+      return startFaceVerification(dependencies, input)
+    },
+    completeFace: async (userId) => {
+      await expireForUser(sql, userId, clock())
+      return completeFaceVerification(dependencies, userId)
+    },
     getAttempt: async (userId, attemptId) => {
       requireSelf(await actorById(sql, userId))
       await expireForUser(sql, userId, clock())
@@ -122,9 +148,20 @@ export const createIdentityService = (dependencies: IdentityDependencies): Ident
     cleanupExpired,
   }
   async function cleanupExpired(): Promise<number> {
-    const rows = await sql<
-      { readonly userId: string }[]
-    >`select distinct user_id as "userId" from identity_verification_attempt where (status='verifying' and lease_expires_at<=${clock()}) or (request_fingerprint is not null and started_at<=${new Date(clock().getTime() - 86400000)}) limit 100`
+    const now = clock()
+    const attemptCutoff = new Date(now.getTime() - 86400000)
+    const pendingFaceCutoff = new Date(now.getTime() - PENDING_FACE_TTL_MS)
+    const rows = await sql<{ readonly userId: string }[]>`
+      select user_id as "userId" from (
+        select distinct user_id from identity_verification_attempt
+        where (status='verifying' and lease_expires_at<=${now})
+           or (request_fingerprint is not null and started_at<=${attemptCutoff})
+        union
+        select user_id from admin_identity_verification
+        where status='pending_face' and coalesce(face_started_at, updated_at)<=${pendingFaceCutoff}
+      ) expired
+      limit 100
+    `
     let count = 0
     for (const row of rows) count += await expireForUser(sql, row.userId, clock())
     return count

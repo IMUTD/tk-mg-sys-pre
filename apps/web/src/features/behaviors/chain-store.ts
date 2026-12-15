@@ -117,7 +117,7 @@ const readSaveError = async (response: Response): Promise<Error> => {
 }
 
 export const createNamedChain = async (name: string): Promise<BehaviorChain> => {
-  const response = await fetch("/api/behavior-chains", {
+  const response = await apiFetch("/api/behavior-chains", {
     body: JSON.stringify({ anchor: null, name: name.trim(), origin: "rpa", steps: [] }),
     credentials: "same-origin",
     headers: { "content-type": "application/json" },
@@ -170,7 +170,7 @@ export const updateChain = async (
   steps: readonly ChainStep[],
   anchor: ChainAnchor | null = null,
 ): Promise<BehaviorChain> => {
-  const response = await fetch(`/api/behavior-chains/${id}`, {
+  const response = await apiFetch(`/api/behavior-chains/${id}`, {
     body: JSON.stringify({
       anchor,
       name: name.trim(),

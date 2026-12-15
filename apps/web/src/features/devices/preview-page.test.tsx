@@ -15,8 +15,13 @@ const renderPage = (
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      calls.push(`${init?.method ?? "GET"} ${url}`)
+      const parsed = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      )
+      const url = `${parsed.pathname}${parsed.search}`
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET")
+      calls.push(`${method} ${url}`)
       if (url === "/api/devices") {
         return new Response(JSON.stringify(devices), {
           headers: { "content-type": "application/json" },

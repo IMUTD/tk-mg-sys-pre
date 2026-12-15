@@ -286,7 +286,7 @@ describe("alipay face verification", () => {
     })
     await userEvent.click(await screen.findByRole("button", { name: "开始人脸识别" }))
     const dialog = await screen.findByRole("dialog")
-    const code = await within(dialog).findByAltText("支付宝扫码二维码")
+    const code = await within(dialog).findByRole("img", { name: "支付宝扫码二维码" })
     await waitFor(() => expect(code).toBeVisible())
     expect(startFace).toHaveBeenCalledWith(undefined, "WEB")
     expect(navigateToFace).not.toHaveBeenCalled()

@@ -60,6 +60,13 @@ export const LoginPage = (): ReactNode => {
         case "unauthenticated":
           setValidationMessage("邮箱或密码不正确")
           return false
+        case "rate_limited":
+          setValidationMessage(
+            result.retryAfterSeconds !== undefined
+              ? `登录失败次数过多，请在 ${Math.max(1, Math.ceil(result.retryAfterSeconds / 60))} 分钟后再试`
+              : "登录失败次数过多，请稍后再试",
+          )
+          return false
         case "unavailable":
           setValidationMessage("认证服务暂不可用，请确认内网 API 已启动")
           return false

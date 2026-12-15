@@ -207,25 +207,42 @@ export const CloudPanel = ({
       return
     }
     let stop = false
+    let inFlight = false
     let current = ""
     const tick = async (): Promise<void> => {
-      await apiFetch(`/api/devices/${deviceId}/watch`, {
-        body: JSON.stringify({ indexNums: [index] }),
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      })
-      const frame = await apiFetch(`/api/frames?deviceId=${deviceId}&index=${index}`, {
-        credentials: "same-origin",
-      })
-      if (stop || !frame.ok || frame.status === 204) return
-      const blob = await frame.blob()
-      if (stop || blob.size === 0) return
-      const next = URL.createObjectURL(blob)
-      if (current !== "") URL.revokeObjectURL(current)
-      current = next
-      setPreview(next)
-      if (mappingRef.current) onFrameRef.current()
+      if (stop || inFlight) return
+      inFlight = true
+      try {
+        const watch = await apiFetch(`/api/devices/${deviceId}/watch`, {
+          body: JSON.stringify({ indexNums: [index] }),
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          method: "POST",
+        })
+        if (watch.status === 401 || watch.status === 403) {
+          stop = true
+          return
+        }
+        const frame = await apiFetch(`/api/frames?deviceId=${deviceId}&index=${index}`, {
+          credentials: "same-origin",
+        })
+        if (frame.status === 401 || frame.status === 403) {
+          stop = true
+          return
+        }
+        if (stop || !frame.ok || frame.status === 204) return
+        const blob = await frame.blob()
+        if (stop || blob.size === 0) return
+        const next = URL.createObjectURL(blob)
+        if (current !== "") URL.revokeObjectURL(current)
+        current = next
+        setPreview(next)
+        if (mappingRef.current) onFrameRef.current()
+      } catch {
+        // Ignore transient network errors; next poll will retry unless unmounted or unauthorized.
+      } finally {
+        inFlight = false
+      }
     }
     void tick()
     const timer = setInterval(() => {

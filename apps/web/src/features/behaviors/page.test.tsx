@@ -159,10 +159,11 @@ describe("BehaviorsPage", () => {
     expect(within(top).getByRole("button", { name: "上移" })).toBeDisabled()
     expect(within(bottom).getByRole("button", { name: "下移" })).toBeDisabled()
     expect(document.querySelector(".rpa-studio")?.getAttribute("style") ?? "").toContain("height:")
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/behavior-chains/chain-0",
-      expect.objectContaining({ method: "PUT" }),
-    )
+    expect(
+      behaviorRequests.some(
+        (item) => item.path === "/api/behavior-chains/chain-0" && item.method === "PUT",
+      ),
+    ).toBe(true)
     await user.click(screen.getByRole("button", { name: "返回" }))
     expect(await screen.findByText("早班养号")).toBeVisible()
     expect(screen.queryByText("正在编辑「早班养号」")).toBeNull()
@@ -213,17 +214,19 @@ describe("BehaviorsPage", () => {
     await user.click(await screen.findByRole("button", { name: "云机映射" }))
     expect(await screen.findByText("已标出 1 个范围")).toBeVisible()
     expect(screen.getByRole("button", { name: "云机映射" })).toHaveTextContent("取消映射")
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/tasks",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          deviceId: cloudDevice.deviceId,
-          indexNum: 1,
-          steps: [{ afterMs: 0, guards: [], input: {}, skill: "ArrangeNodes" }],
-        }),
-      }),
-    )
+    expect(
+      behaviorRequests.some(
+        (item) =>
+          item.path === "/api/tasks" &&
+          item.method === "POST" &&
+          item.body ===
+            JSON.stringify({
+              deviceId: cloudDevice.deviceId,
+              indexNum: 1,
+              steps: [{ afterMs: 0, guards: [], input: {}, skill: "ArrangeNodes" }],
+            }),
+      ),
+    ).toBe(true)
   })
 
   it("creates a named chain on the list and rejects a duplicate name", async () => {
@@ -239,13 +242,14 @@ describe("BehaviorsPage", () => {
     expect(await screen.findByText("已创建")).toBeVisible()
     expect(screen.getByText("新建链")).toBeVisible()
     expect(screen.queryByText("正在编辑「新建链」")).toBeNull()
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/behavior-chains",
-      expect.objectContaining({
-        body: JSON.stringify({ anchor: null, name: "新建链", origin: "rpa", steps: [] }),
-        method: "POST",
-      }),
-    )
+    expect(
+      behaviorRequests.some(
+        (item) =>
+          item.path === "/api/behavior-chains" &&
+          item.method === "POST" &&
+          item.body === JSON.stringify({ anchor: null, name: "新建链", origin: "rpa", steps: [] }),
+      ),
+    ).toBe(true)
 
     await user.click(screen.getByRole("button", { name: "创建" }))
     const again = await screen.findByRole("dialog")
