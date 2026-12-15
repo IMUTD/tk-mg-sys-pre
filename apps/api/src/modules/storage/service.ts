@@ -79,6 +79,7 @@ type Dependencies = {
   readonly auditRepository: AuditRepository
   readonly cipher: SecretCipher
   readonly repository: StorageRepository
+  readonly resolveOwnerId?: (actorId: UserId) => Promise<UserId | null>
 }
 
 export const readStoredSecrets = (
@@ -107,54 +108,62 @@ const toView = (
   }))
 }
 
-export const createStorageService = (dependencies: Dependencies): StorageService => ({
-  getStatus: async (actorId) => {
-    const stored = await dependencies.repository.get(actorId)
-    return {
-      items: stored === null ? [] : toView(dependencies.cipher, stored, actorId),
-      prefix: `${actorId}/`,
-    }
-  },
-  update: async (actorId, input) => {
-    const current = await dependencies.repository.get(actorId)
-    const previous = readStoredSecrets(dependencies.cipher, current?.encryptedCredentials ?? null)
-    const secrets: Record<string, string> = {}
-    const items: NasItem[] = []
-    const seen = new Set<string>()
-    const addresses = new Set<string>()
-    for (const item of input.items) {
-      if (seen.has(item.id)) throw new StorageSecretRequiredError()
-      seen.add(item.id)
-      const bucket = (item.bucket ?? "").trim()
-      if (!bucketOk(bucket)) throw new StorageConfigurationInvalidError()
-      const address = nasAddress(item.endpoint ?? "", item.loginUrl)
-      const identity = `${address}\n${bucket}`
-      if (addresses.has(identity)) throw new StorageConfigurationInvalidError()
-      addresses.add(identity)
-      const password = item.password ?? previous[item.id]
-      if (password === undefined || password.length === 0) throw new StorageSecretRequiredError()
-      secrets[item.id] = password
-      items.push({
-        bucket,
-        endpoint: address,
-        id: item.id,
-        loginUrl: item.loginUrl.trim(),
-        name: item.name,
-        username: item.username,
+export const createStorageService = (dependencies: Dependencies): StorageService => {
+  const resolveOwner = async (actorId: UserId): Promise<UserId> =>
+    (await dependencies.resolveOwnerId?.(actorId)) ?? actorId
+
+  return {
+    getStatus: async (actorId) => {
+      const ownerId = await resolveOwner(actorId)
+      const stored = await dependencies.repository.get(ownerId)
+      return {
+        items: stored === null ? [] : toView(dependencies.cipher, stored, ownerId),
+        prefix: `${ownerId}/`,
+      }
+    },
+    update: async (actorId, input) => {
+      const ownerId = await resolveOwner(actorId)
+      const current = await dependencies.repository.get(ownerId)
+      const previous = readStoredSecrets(dependencies.cipher, current?.encryptedCredentials ?? null)
+      const secrets: Record<string, string> = {}
+      const items: NasItem[] = []
+      const seen = new Set<string>()
+      const addresses = new Set<string>()
+      for (const item of input.items) {
+        if (seen.has(item.id)) throw new StorageSecretRequiredError()
+        seen.add(item.id)
+        const bucket = (item.bucket ?? "").trim()
+        if (!bucketOk(bucket)) throw new StorageConfigurationInvalidError()
+        const address = nasAddress(item.endpoint ?? "", item.loginUrl)
+        const identity = `${address}\n${bucket}`
+        if (addresses.has(identity)) throw new StorageConfigurationInvalidError()
+        addresses.add(identity)
+        const password = item.password ?? previous[item.id]
+        if (password === undefined || password.length === 0) throw new StorageSecretRequiredError()
+        secrets[item.id] = password
+        items.push({
+          bucket,
+          endpoint: address,
+          id: item.id,
+          loginUrl: item.loginUrl.trim(),
+          name: item.name,
+          username: item.username,
+        })
+      }
+      NasDocumentSchema.parse({ items })
+      const stored = await dependencies.repository.save({
+        administratorId: ownerId,
+        encryptedCredentials: dependencies.cipher.encrypt(JSON.stringify({ secrets })),
+        items,
+        updatedBy: actorId,
       })
-    }
-    NasDocumentSchema.parse({ items })
-    const stored = await dependencies.repository.save({
-      encryptedCredentials: dependencies.cipher.encrypt(JSON.stringify({ secrets })),
-      items,
-      updatedBy: actorId,
-    })
-    await writeAuditEvent(dependencies.auditRepository, {
-      action: "storage.configuration.update",
-      actorId,
-      outcome: "allowed",
-      target: "storage:private-cloud",
-    })
-    return { items: toView(dependencies.cipher, stored, actorId), prefix: `${actorId}/` }
-  },
-})
+      await writeAuditEvent(dependencies.auditRepository, {
+        action: "storage.configuration.update",
+        actorId,
+        outcome: "allowed",
+        target: "storage:private-cloud",
+      })
+      return { items: toView(dependencies.cipher, stored, ownerId), prefix: `${ownerId}/` }
+    },
+  }
+}

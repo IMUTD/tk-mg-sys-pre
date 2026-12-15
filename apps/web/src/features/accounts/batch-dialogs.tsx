@@ -867,8 +867,8 @@ export const CheckTaskDialog = ({
   <Modal
     footer={
       <div className="dialog-footer">
-        <Button onClick={onCancel}>取消</Button>
-        <Button onClick={onOk} type="primary">
+        <Button onClick={onCancel}>关闭</Button>
+        <Button disabled onClick={onOk} type="primary">
           确认加入
         </Button>
       </div>
@@ -878,6 +878,12 @@ export const CheckTaskDialog = ({
     title="加入后台任务"
     width={500}
   >
+    <Alert
+      showIcon
+      style={{ marginBottom: 12 }}
+      title="账号后台检查任务暂未接入后端服务，当前无法提交实际检测。"
+      type="warning"
+    />
     <Alert message={`当前分组：${tagLabel}`} showIcon type="info" />
     <div className="check-task-rows">
       <div className="filter-row">

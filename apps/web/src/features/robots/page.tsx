@@ -1,5 +1,5 @@
 import { CopyOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons"
-import { App, Button, Card, Progress, Space, Switch, Tag } from "antd"
+import { Alert, App, Button, Card, Progress, Space, Switch, Tag } from "antd"
 import { type ReactNode, useEffect, useMemo, useState } from "react"
 
 import { RobotFormDialog } from "./form-dialog"
@@ -105,6 +105,11 @@ export const RobotsPage = ({ canDelete, canWrite }: RobotsPageProps): ReactNode 
 
   return (
     <section className="module-page robots-page">
+      <Alert
+        showIcon
+        title="本地演示模式：运营机器人暂未接入后端服务，当前页面的配置与执行进度仅保存在本地内存，刷新后会重置。"
+        type="warning"
+      />
       <div className="robots-kind-bar">
         <span className="robots-hint">机器人只负责按周期执行行为链，不区分 AI 或自动。</span>
         {canWrite ? (

@@ -121,7 +121,7 @@ export const applyInitializerSnapshot = async (
       if (changing || !present) {
         await tx`update device set assignment_pending = true, assignee_user_id = null
           where id = ${deviceId}`
-        await tx`update box_share_entry set assignee_user_id = null where device_id = ${deviceId}`
+        await tx`update box_share_entry set assignee_user_id = null where device_id = ${deviceId} and place = 'box'`
         await tx`delete from device_watch where device_id = ${deviceId}`
         // Only cancel work that has never been dispatched; uncertain work must be reconciled.
         await tx`update execution_task_step set status = 'cancelled', finished_at = now()
@@ -176,7 +176,7 @@ export const applyInitializerSnapshot = async (
           box_online = (
             select status = 'online' and enabled from device where id = ${deviceId}
           )
-        where device_id = ${deviceId}`
+        where device_id = ${deviceId} and place = 'box'`
       if (changing) await tx`delete from device_remark where device_id = ${deviceId}`
     }
     await tx`insert into init_sync_state(source_key) values (${sourceKey})

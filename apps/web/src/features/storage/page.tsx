@@ -1,5 +1,5 @@
 import { EditOutlined, PlusOutlined } from "@ant-design/icons"
-import { App, Button, Card, Progress, Segmented, Space, Tag } from "antd"
+import { Alert, App, Button, Card, Progress, Segmented, Space, Tag } from "antd"
 import { type ReactNode, useEffect, useMemo, useState } from "react"
 
 import { TargetFormDialog } from "./form-dialog"
@@ -123,65 +123,82 @@ export const StoragePage = ({ canDelete, canWrite }: StoragePageProps): ReactNod
       </div>
       {kind === "nas" ? (
         <NasCards canDelete={allowDelete} canWrite={canWrite} />
-      ) : filtered.length === 0 ? (
-        <Card className="storage-empty">暂无数据库配置</Card>
       ) : (
-        <div className="storage-card-grid">
-          {filtered.map((item) => (
-            <Card
-              className="storage-card"
-              extra={
-                canWrite || allowDelete ? (
-                  <Space size={0}>
-                    {canWrite ? (
-                      <Button
-                        icon={<EditOutlined aria-hidden />}
-                        onClick={() => setEditRecord(item)}
-                        size="small"
-                        type="link"
-                      >
-                        编辑
-                      </Button>
+        <>
+          <Alert
+            showIcon
+            style={{ marginBottom: 16 }}
+            title="本地演示模式：SQL 数据库配置与备份暂未接入后端服务，刷新后会重置；NAS 私有云存储已接入真实配置接口。"
+            type="warning"
+          />
+          {filtered.length === 0 ? (
+            <Card className="storage-empty">暂无数据库配置</Card>
+          ) : (
+            <div className="storage-card-grid">
+              {filtered.map((item) => (
+                <Card
+                  className="storage-card"
+                  extra={
+                    canWrite || allowDelete ? (
+                      <Space size={0}>
+                        {canWrite ? (
+                          <Button
+                            icon={<EditOutlined aria-hidden />}
+                            onClick={() => setEditRecord(item)}
+                            size="small"
+                            type="link"
+                          >
+                            编辑
+                          </Button>
+                        ) : null}
+                        {allowDelete ? (
+                          <Button
+                            danger
+                            onClick={() => confirmDelete(item)}
+                            size="small"
+                            type="link"
+                          >
+                            删除
+                          </Button>
+                        ) : null}
+                      </Space>
+                    ) : null
+                  }
+                  key={item.id}
+                  title={item.name}
+                >
+                  <p className="storage-endpoint">{endpointText(item)}</p>
+                  <Space wrap>
+                    <Tag color={connectionColor(item.status)}>{connectionLabel(item.status)}</Tag>
+                    <Tag>{scheduleLabel(item.schedule)}</Tag>
+                    {item.backup.status === "success" ? (
+                      <Tag color="success">最近备份成功</Tag>
                     ) : null}
-                    {allowDelete ? (
-                      <Button danger onClick={() => confirmDelete(item)} size="small" type="link">
-                        删除
-                      </Button>
-                    ) : null}
+                    {item.backup.status === "running" ? <Tag color="processing">备份中</Tag> : null}
                   </Space>
-                ) : null
-              }
-              key={item.id}
-              title={item.name}
-            >
-              <p className="storage-endpoint">{endpointText(item)}</p>
-              <Space wrap>
-                <Tag color={connectionColor(item.status)}>{connectionLabel(item.status)}</Tag>
-                <Tag>{scheduleLabel(item.schedule)}</Tag>
-                {item.backup.status === "success" ? <Tag color="success">最近备份成功</Tag> : null}
-                {item.backup.status === "running" ? <Tag color="processing">备份中</Tag> : null}
-              </Space>
-              <p className="storage-meta">
-                上次备份：{item.lastBackupAt.length === 0 ? "暂无" : item.lastBackupAt}
-              </p>
-              {item.remark.length === 0 ? null : (
-                <p className="storage-meta">备注：{item.remark}</p>
-              )}
-              {item.backup.status === "running" ? (
-                <Progress percent={item.backup.percent} size="small" status="active" />
-              ) : null}
-              {canWrite ? (
-                <Space className="storage-card-actions" wrap>
-                  <Button onClick={() => runBackup(item, "full")} type="primary">
-                    全量备份
-                  </Button>
-                  <Button onClick={() => setScheduleTarget(item)}>定时备份</Button>
-                  <Button onClick={() => runTest(item)}>测试连接</Button>
-                </Space>
-              ) : null}
-            </Card>
-          ))}
-        </div>
+                  <p className="storage-meta">
+                    上次备份：{item.lastBackupAt.length === 0 ? "暂无" : item.lastBackupAt}
+                  </p>
+                  {item.remark.length === 0 ? null : (
+                    <p className="storage-meta">备注：{item.remark}</p>
+                  )}
+                  {item.backup.status === "running" ? (
+                    <Progress percent={item.backup.percent} size="small" status="active" />
+                  ) : null}
+                  {canWrite ? (
+                    <Space className="storage-card-actions" wrap>
+                      <Button onClick={() => runBackup(item, "full")} type="primary">
+                        全量备份
+                      </Button>
+                      <Button onClick={() => setScheduleTarget(item)}>定时备份</Button>
+                      <Button onClick={() => runTest(item)}>测试连接</Button>
+                    </Space>
+                  ) : null}
+                </Card>
+              ))}
+            </div>
+          )}
+        </>
       )}
       {editRecord === null ? null : (
         <TargetFormDialog

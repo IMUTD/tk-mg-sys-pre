@@ -13,7 +13,7 @@ import {
   UserOutlined,
   VideoCameraOutlined,
 } from "@ant-design/icons"
-import { Card, Col, Row, Statistic, Typography } from "antd"
+import { Alert, Card, Col, Row, Statistic, Typography } from "antd"
 import type { ReactNode } from "react"
 import { Link } from "react-router-dom"
 
@@ -44,6 +44,11 @@ export const OverviewPage = (): ReactNode => {
           从左侧菜单进入已获授权的盒子、资源与任务模块。
         </Typography.Paragraph>
       </div>
+      <Alert
+        showIcon
+        title="当前概览计数暂未接入实时汇总接口，请通过下方模块入口查看实时数据。"
+        type="info"
+      />
       <Row gutter={[16, 16]}>
         <Col md={8} sm={24} xs={24}>
           <Card>

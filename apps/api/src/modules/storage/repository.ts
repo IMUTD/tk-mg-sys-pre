@@ -24,7 +24,10 @@ export type StoredNasConfiguration = NasDocument & {
   readonly encryptedCredentials: string | null
 }
 
-export type NasConfigurationWrite = StoredNasConfiguration & { readonly updatedBy: UserId }
+export type NasConfigurationWrite = StoredNasConfiguration & {
+  readonly administratorId?: UserId
+  readonly updatedBy: UserId
+}
 
 export interface StorageRepository {
   get(administratorId: UserId): Promise<StoredNasConfiguration | null>
@@ -63,9 +66,10 @@ export const createPostgresStorageRepository = (client: Sql): StorageRepository 
   },
   save: async (input) => {
     const value: NasDocument = { items: input.items }
+    const ownerId = input.administratorId ?? input.updatedBy
     const rows = await client<StorageSettingRow[]>`
       insert into storage_setting (key, value, encrypted_credentials, updated_by)
-      values (${storageSettingKey(input.updatedBy)}, ${client.json(value)}, ${input.encryptedCredentials}, ${input.updatedBy})
+      values (${storageSettingKey(ownerId)}, ${client.json(value)}, ${input.encryptedCredentials}, ${input.updatedBy})
       on conflict (key) do update set
         value = excluded.value,
         encrypted_credentials = excluded.encrypted_credentials,
@@ -85,8 +89,8 @@ export const createInMemoryStorageRepository = (): StorageRepository => {
   const rows = new Map<string, StoredNasConfiguration>()
   return {
     get: async (administratorId) => rows.get(administratorId) ?? null,
-    save: async ({ updatedBy, ...configuration }) => {
-      rows.set(updatedBy, configuration)
+    save: async ({ administratorId, updatedBy, ...configuration }) => {
+      rows.set(administratorId ?? updatedBy, configuration)
       return configuration
     },
   }

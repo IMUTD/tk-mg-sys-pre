@@ -1,4 +1,4 @@
-import { App, Button, Card, Input, Space, Table, type TableColumnsType } from "antd"
+import { Alert, App, Button, Card, Input, Space, Table, type TableColumnsType } from "antd"
 import { type ReactNode, useMemo, useState } from "react"
 import { useFilteredRowSelection } from "../../components/tables/filtered-selection"
 
@@ -73,6 +73,11 @@ export const VideoPoolPage = ({ canDelete = false }: VideoPoolPageProps): ReactN
 
   return (
     <section className="module-page video-pool-page">
+      <Alert
+        showIcon
+        title="视频数据模块暂未接入后端接口，当前页面暂无实时作品同步与导出能力。"
+        type="info"
+      />
       <Card size="small">
         <LabelFilterRow
           title="账号分组"
@@ -132,10 +137,10 @@ export const VideoPoolPage = ({ canDelete = false }: VideoPoolPageProps): ReactN
               删除
             </Button>
           ) : null}
-          <Button onClick={() => message.success("导出成功")}>导出</Button>
+          <Button onClick={() => message.info("视频数据导出功能暂未接入后端服务")}>导出</Button>
           <Button
             disabled={selectedIds.length === 0}
-            onClick={() => message.success("导出选中成功")}
+            onClick={() => message.info("视频数据导出功能暂未接入后端服务")}
           >
             导出选中
           </Button>

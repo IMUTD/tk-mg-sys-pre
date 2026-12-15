@@ -41,9 +41,9 @@ export const ProxyRunDialog = ({
     <Modal
       footer={
         <div className="dialog-footer">
-          <Button onClick={onCancel}>取消</Button>
+          <Button onClick={onCancel}>关闭</Button>
           <Button
-            disabled={deviceId === null || seq === null}
+            disabled
             onClick={() => {
               if (deviceId === null || seq === null) return
               onSubmit(deviceId, seq)
@@ -59,6 +59,12 @@ export const ProxyRunDialog = ({
       title={`运行代理[${proxy.id}]`}
       width={600}
     >
+      <Alert
+        showIcon
+        style={{ marginBottom: 12 }}
+        title="代理远程启动功能暂未接入后端服务，当前无法下发到设备。"
+        type="warning"
+      />
       <Form labelCol={{ style: { width: 80 } }} layout="horizontal" size="small">
         <Form.Item label="设备" required>
           <Select

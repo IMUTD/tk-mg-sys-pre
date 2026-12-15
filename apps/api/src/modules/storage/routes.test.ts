@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test"
 
 import { createApp } from "../../app"
-import { Permission, Role } from "../../lib/authorization"
+import { Permission, Role, UserIdSchema } from "../../lib/authorization"
 import { createSecretCipher } from "../../lib/crypto"
 import { createInMemoryAuditRepository } from "../audit/service"
 import { createAuthService, createInMemoryAuthRepository } from "../auth/service"
@@ -26,7 +26,11 @@ const nasBody = {
   ],
 }
 
-const createAuthenticatedApp = () => {
+const createAuthenticatedApp = (
+  resolveOwnerId?: (
+    actorId: ReturnType<typeof UserIdSchema.parse>,
+  ) => Promise<ReturnType<typeof UserIdSchema.parse> | null>,
+) => {
   const auditRepository = createInMemoryAuditRepository()
   const authService = createAuthService(
     createInMemoryAuthRepository([
@@ -61,6 +65,7 @@ const createAuthenticatedApp = () => {
     auditRepository,
     cipher: createSecretCipher("12345678901234567890123456789012"),
     repository: createInMemoryStorageRepository(),
+    ...(resolveOwnerId === undefined ? {} : { resolveOwnerId }),
   })
   return { app: createApp({ auditRepository, authService, storageService }), auditRepository }
 }
@@ -216,5 +221,68 @@ describe("storage routes", () => {
     })
     expect(first.status).toBe(200)
     expect(duplicate.status).toBe(400)
+  })
+
+  it("shares the resolved group administrator storage configuration with a secondary engineer", async () => {
+    const resolvedAdminId = UserIdSchema.parse(administratorId)
+    const { app, auditRepository } = createAuthenticatedApp(async (actorId) =>
+      actorId === operatorId ? resolvedAdminId : actorId,
+    )
+    const adminCookie = await login(app, "admin@example.com")
+    const engineerCookie = await login(app, "engineer@example.com")
+
+    const saved = await app.request("/api/storage/configuration", {
+      body: JSON.stringify(nasBody),
+      headers: { "Content-Type": "application/json", Cookie: adminCookie },
+      method: "PATCH",
+    })
+    expect(saved.status).toBe(200)
+
+    const engineerStatus = await app.request("/api/storage/status", {
+      headers: { Cookie: engineerCookie },
+    })
+    expect(engineerStatus.status).toBe(200)
+    await expect(engineerStatus.json()).resolves.toMatchObject({
+      items: [{ hasPassword: true, id: cardId, name: "机房", prefix: `${administratorId}/` }],
+      prefix: `${administratorId}/`,
+    })
+
+    const engineerConfig = await app.request("/api/storage/configuration", {
+      headers: { Cookie: engineerCookie },
+    })
+    expect(engineerConfig.status).toBe(200)
+    await expect(engineerConfig.json()).resolves.toMatchObject({
+      items: [{ hasPassword: true, id: cardId, name: "机房", prefix: `${administratorId}/` }],
+      prefix: `${administratorId}/`,
+    })
+
+    const updated = await app.request("/api/storage/configuration", {
+      body: JSON.stringify({
+        items: [{ ...nasBody.items[0], name: "工程师更新", password: undefined }],
+      }),
+      headers: { "Content-Type": "application/json", Cookie: engineerCookie },
+      method: "PATCH",
+    })
+    expect(updated.status).toBe(200)
+    await expect(updated.json()).resolves.toMatchObject({
+      items: [{ hasPassword: true, id: cardId, name: "工程师更新", prefix: `${administratorId}/` }],
+      prefix: `${administratorId}/`,
+    })
+
+    const adminReadBack = await app.request("/api/storage/configuration", {
+      headers: { Cookie: adminCookie },
+    })
+    expect(adminReadBack.status).toBe(200)
+    await expect(adminReadBack.json()).resolves.toMatchObject({
+      items: [{ hasPassword: true, id: cardId, name: "工程师更新", prefix: `${administratorId}/` }],
+      prefix: `${administratorId}/`,
+    })
+    expect(auditRepository.all()).toContainEqual(
+      expect.objectContaining({
+        action: "storage.configuration.update",
+        actorId: operatorId,
+        outcome: "allowed",
+      }),
+    )
   })
 })

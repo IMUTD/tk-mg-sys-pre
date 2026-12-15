@@ -309,7 +309,7 @@ export const AccountsListPage = ({
     tags: readonly string[]
     updateVideoData: boolean
   } | null>(null)
-  const [accountInfoCount, setAccountInfoCount] = useState(128)
+  const accountInfoCount = 128
   const [moveOldTags, setMoveOldTags] = useState<readonly string[]>([])
   const [moveNewTag, setMoveNewTag] = useState("")
   const [assignForm, setAssignForm] = useState<{
@@ -2505,25 +2505,8 @@ export const AccountsListPage = ({
           onCancel={() => setCheckTask(null)}
           onChange={(next) => setCheckTask({ ...checkTask, ...next })}
           onOk={() => {
-            const count = live.filter(
-              (item) => checkTask.tags.includes(item.tag) && item.status === "0",
-            ).length
-            if (count > accountInfoCount) {
-              message.warning("今日剩余检测次数不足")
-              return
-            }
-            setAccountInfoCount((current) => current - count)
-            const label =
-              checkTask.tags.length <= 3
-                ? checkTask.tags.join("、")
-                : `${checkTask.tags.slice(0, 3).join("、")} 等 ${checkTask.tags.length} 个分组`
-            message.success(
-              checkTask.autoStart
-                ? `${label} 的检查任务已创建并自动启动`
-                : `${label} 的检查任务已创建`,
-            )
+            message.info("账号后台检查任务暂未接入后端服务")
             setCheckTask(null)
-            setStatisticsOpen(false)
           }}
           tagLabel={
             checkTask.tags.length === 0

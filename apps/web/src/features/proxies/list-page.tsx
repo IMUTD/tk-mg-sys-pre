@@ -10,7 +10,7 @@ import {
   StarOutlined,
   UploadOutlined,
 } from "@ant-design/icons"
-import { Alert, App, Button, Card, Input, Select, Space, Table, Tag } from "antd"
+import { Alert, App, Button, Card, Input, Select, Space, Table, Tag, Typography } from "antd"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { useFilteredRowSelection } from "../../components/tables/filtered-selection"
 import {
@@ -666,6 +666,7 @@ export const ProxiesListPage = ({
       </div>
       <div className="proxy-resource-bar">
         <span>剩余动态流量：{SEED_DYNAMIC_TRAFFIC}</span>
+        <Typography.Text type="secondary">（暂未接入实时流量）</Typography.Text>
         <Button onClick={() => setBuyOpen(true)} type="link">
           充值
         </Button>
@@ -999,7 +1000,7 @@ export const ProxiesListPage = ({
           devices={devices}
           onCancel={() => setRunProxy(null)}
           onSubmit={() => {
-            message.success("正在执行:runProxy")
+            message.info("代理远程启动功能暂未接入后端服务")
             setRunProxy(null)
           }}
           proxy={runProxy}

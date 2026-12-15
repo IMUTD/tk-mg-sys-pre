@@ -5,6 +5,7 @@ import Redis from "ioredis"
 import { createApp } from "./app"
 import { createSqlClient } from "./db/client"
 import { purgeExpiredOperationalRows } from "./db/retention"
+import { UserIdSchema } from "./lib/authorization"
 import { createSecretCipher } from "./lib/crypto"
 import { createPostgresCrawlRepository } from "./modules/account-pool/crawl-repository"
 import { createPostgresPoolRepository } from "./modules/account-pool/pool-repository"
@@ -19,6 +20,7 @@ import { createPostgresAuthRepository } from "./modules/auth/postgres-repository
 import { createAuthService } from "./modules/auth/service"
 import { registerBoxLink } from "./modules/box-link"
 import { registerBoxService } from "./modules/box-service"
+import { administratorFor } from "./modules/business-labels"
 import { createPostgresCustomerRepository } from "./modules/customers/repository"
 import { registerCustomerRoutes } from "./modules/customers/routes"
 import { createPostgresDeviceCommandRepository } from "./modules/device-commands/postgres-repository"
@@ -151,6 +153,10 @@ export const createProductionApp = (config: ProductionAppConfig): ProductionApp 
     auditRepository,
     cipher,
     repository: createPostgresStorageRepository(client),
+    resolveOwnerId: async (userId) => {
+      const adminId = await administratorFor(client, userId)
+      return adminId === null ? null : UserIdSchema.parse(adminId)
+    },
   })
   const memberRepository = createPostgresMemberRepository(client)
   const memberService = createMemberService({
