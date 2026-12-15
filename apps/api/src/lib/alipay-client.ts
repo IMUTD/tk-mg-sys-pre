@@ -7,7 +7,7 @@ export type AlipayCredentials = {
   readonly publicKey: string
 }
 
-export const ALIPAY_REQUEST_TIMEOUT_MS = 10_000
+const ALIPAY_REQUEST_TIMEOUT_MS = 10_000
 
 const pemBody = (value: string): string =>
   value
@@ -37,7 +37,7 @@ export const publicKeyOf = (value: string) =>
         },
   )
 
-export const shanghaiTimestamp = (): string => {
+const shanghaiTimestamp = (): string => {
   const parts = new Intl.DateTimeFormat("en-GB", {
     day: "2-digit",
     hour: "2-digit",
@@ -53,10 +53,7 @@ export const shanghaiTimestamp = (): string => {
   return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")}:${pick("second")}`
 }
 
-export const signedQuery = (
-  params: Readonly<Record<string, string>>,
-  privateKey: string,
-): string => {
+const signedQuery = (params: Readonly<Record<string, string>>, privateKey: string): string => {
   const filled = Object.fromEntries(Object.entries(params).filter(([, value]) => value !== ""))
   const signer = createSign("RSA-SHA256")
   // 请求签名要带上 sign_type，回调验签时才去掉。
@@ -71,7 +68,7 @@ export const signedQuery = (
   return new URLSearchParams({ ...filled, sign }).toString()
 }
 
-export const decodeBody = (body: Buffer, contentType: string): string => {
+const decodeBody = (body: Buffer, contentType: string): string => {
   const charset =
     /charset=([^;]+)/i.exec(contentType)?.[1]?.trim().toLowerCase().replaceAll("_", "-") ?? "utf-8"
   return charset === "gbk" || charset === "gb2312" || charset === "gb18030"

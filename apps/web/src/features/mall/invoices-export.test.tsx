@@ -10,7 +10,6 @@ import { createMallApiFixture, createOrderFixtures, mallGroupId } from "./catalo
 import { toCsv } from "./export-csv"
 import { MallInvoicesPage } from "./invoices-page"
 import { MallOrdersPage } from "./orders-page"
-import { MallRecordsPage } from "./records-page"
 
 const wrap = (page: ReactElement): void => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -182,53 +181,5 @@ describe("order export", () => {
     await user.click(await screen.findByRole("button", { name: "导出" }))
     expect(await screen.findByText("没有可导出的订单")).toBeVisible()
     expect(click).not.toHaveBeenCalled()
-  }, 60_000)
-})
-
-describe("alipay recharge", () => {
-  it("offers recharge only when Alipay is configured", async () => {
-    wrap(<MallRecordsPage api={createMallApiFixture()} />)
-    await screen.findByRole("button", { name: "搜索" })
-    await waitFor(() => expect(screen.queryByRole("button", { name: "充值" })).toBeNull())
-  })
-
-  it("creates one order, links to Alipay and confirms the result", async () => {
-    const user = userEvent.setup()
-    const createRecharge = vi.fn<MallApi["createRecharge"]>(async () => ({
-      amountCents: 10000,
-      orderNo: "A1",
-      payUrl: "https://gateway.invalid/pay",
-      points: 10000,
-      status: "unpaid",
-    }))
-    const rechargeStatus = vi
-      .fn<MallApi["rechargeStatus"]>()
-      .mockResolvedValueOnce({ amountCents: 10000, orderNo: "A1", points: 10000, status: "unpaid" })
-      .mockResolvedValueOnce({ amountCents: 10000, orderNo: "A1", points: 10000, status: "paid" })
-    wrap(
-      <MallRecordsPage
-        api={createMallApiFixture({
-          createRecharge,
-          paymentConfig: async () => ({ alipay: true }),
-          rechargeStatus,
-        })}
-      />,
-    )
-    await user.click(await screen.findByRole("button", { name: "充值" }))
-    const dialog = within(await screen.findByRole("dialog"))
-    const go = dialog.getByRole("button", { name: "去支付宝付款" })
-    expect(go).toBeDisabled()
-    await user.type(dialog.getByLabelText("充值金额"), "100")
-    expect(await dialog.findByText("到账 10,000 积分")).toBeInTheDocument()
-    await user.click(go)
-    const link = await dialog.findByRole("link", { name: "打开支付宝付款" })
-    expect(link).toHaveAttribute("href", "https://gateway.invalid/pay")
-    expect(link).toHaveAttribute("rel", "noopener noreferrer")
-
-    await user.click(dialog.getByRole("button", { name: "我已付款，查询结果" }))
-    expect(await screen.findByText("支付宝还没有收到这笔付款")).toBeVisible()
-    await user.click(dialog.getByRole("button", { name: "我已付款，查询结果" }))
-    expect(await screen.findByText("已到账 10,000 积分")).toBeVisible()
-    expect(createRecharge).toHaveBeenCalledTimes(1)
   }, 60_000)
 })

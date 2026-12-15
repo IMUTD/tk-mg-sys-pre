@@ -17,7 +17,6 @@ type FeeRow = {
 type FeeList = {
   readonly available: boolean
   readonly fees: readonly FeeRow[]
-  readonly scope: "all" | "own"
   readonly summary: {
     readonly amount: string
     readonly count: number
@@ -49,20 +48,25 @@ export const BoxFeesPanel = () => {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
-    if (applied.from !== "") params.set("from", applied.from)
-    if (applied.to !== "") params.set("to", applied.to)
-    if (applied.keyword !== "") params.set("q", applied.keyword)
-    const response = await apiFetch(`/api/box-service/fees?${params.toString()}`, {
-      credentials: "include",
-    })
-    setLoading(false)
-    if (!response.ok) {
-      setError(await readError(response))
-      return
+    try {
+      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
+      if (applied.from !== "") params.set("from", applied.from)
+      if (applied.to !== "") params.set("to", applied.to)
+      if (applied.keyword !== "") params.set("q", applied.keyword)
+      const response = await apiFetch(`/api/box-service/fees?${params.toString()}`, {
+        credentials: "include",
+      })
+      if (!response.ok) {
+        setError(await readError(response))
+        return
+      }
+      setList((await response.json()) as FeeList)
+      setError("")
+    } catch {
+      setError("请求失败，请稍后重试")
+    } finally {
+      setLoading(false)
     }
-    setList((await response.json()) as FeeList)
-    setError("")
   }, [applied, page, pageSize])
 
   useEffect(() => {
@@ -74,13 +78,10 @@ export const BoxFeesPanel = () => {
     setApplied({ from, keyword: keyword.trim(), to })
   }
 
-  const scope = list?.scope ?? "own"
-
   return (
     <>
       <Typography.Paragraph type="secondary">
-        费用在 init-tool 里按盒子录入，归到盒子当前分给的管理员。
-        {scope === "all" ? "系统账号查看全部费用。" : "这里只显示你和你下级名下盒子的费用。"}
+        费用在 init-tool 里按盒子录入，归到盒子当前分给的管理员。系统账号查看全部费用。
       </Typography.Paragraph>
       {list !== null && !list.available ? (
         <Typography.Paragraph type="warning">数据库里还没有费用记录表。</Typography.Paragraph>
@@ -94,7 +95,7 @@ export const BoxFeesPanel = () => {
         <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
         <Input
           allowClear
-          placeholder={scope === "all" ? "设备 ID、备注、管理员" : "设备 ID、备注"}
+          placeholder="设备 ID、备注、管理员"
           style={{ width: 260 }}
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
@@ -127,15 +128,10 @@ export const BoxFeesPanel = () => {
             render: (value: string) => formatTime(value),
             width: 180,
           },
-          ...(scope === "all"
-            ? [
-                {
-                  title: "管理员",
-                  render: (_value: unknown, row: FeeRow) =>
-                    row.ownerName || row.ownerEmail || "未分配",
-                },
-              ]
-            : []),
+          {
+            title: "管理员",
+            render: (_value: unknown, row: FeeRow) => row.ownerName || row.ownerEmail || "未分配",
+          },
           { title: "设备 ID", dataIndex: "boxId" },
           { title: "名称", dataIndex: "name" },
           {

@@ -3,8 +3,6 @@ import { createProductionApp } from "./composition"
 import { retentionMs } from "./db/retention"
 import { type IdentityConfig, parseIdentityConfig } from "./modules/identity-verification/config"
 
-const orderSweepMs = 5 * 60 * 1000
-
 const ApiRuntimeConfigurationSchema = z.object({
   AUTH_COOKIE_SECURE: z.enum(["true", "false"]).default("true"),
   DATABASE_URL: z.string().url(),
@@ -47,8 +45,6 @@ export const createApiRequestHandler =
     )
   }
 
-const rechargeSweepMs = 5 * 60 * 1000
-
 export const parseApiRuntimeConfig = (
   environment: Record<string, string | undefined>,
 ): ApiRuntimeConfig => {
@@ -74,32 +70,11 @@ export const startApiServer = (environment: Record<string, string | undefined>) 
   }
   purge()
   const retentionTimer = setInterval(purge, retentionMs)
-  // 支付宝回调可能丢失，定期补查。没配支付宝时什么也不做。
-  const rechargeSweepTimer = setInterval(() => {
-    void productionApp.sweepRecharges().catch((error: unknown) => {
-      console.error("alipay sweep failed", error)
-    })
-  }, rechargeSweepMs)
   const identityTimer = setInterval(() => {
     void productionApp.cleanupIdentity().catch((error: unknown) => {
       console.error("identity cleanup failed", error instanceof Error ? error.name : "Error")
     })
   }, 60_000)
-  // A slow gateway can stretch one sweep past the interval; never run two at once.
-  let sweeping = false
-  const sweep = () => {
-    if (sweeping) return
-    sweeping = true
-    void productionApp
-      .sweepPendingOrders()
-      .catch((error: unknown) => {
-        console.error("box service order sweep failed", error)
-      })
-      .finally(() => {
-        sweeping = false
-      })
-  }
-  const sweepTimer = setInterval(sweep, orderSweepMs)
   const server = Bun.serve({
     fetch: createApiRequestHandler({
       appFetch: productionApp.app.fetch,
@@ -116,9 +91,7 @@ export const startApiServer = (environment: Record<string, string | undefined>) 
       if (stopped) return
       stopped = true
       clearInterval(retentionTimer)
-      clearInterval(rechargeSweepTimer)
       clearInterval(identityTimer)
-      clearInterval(sweepTimer)
       server.stop(true)
       await productionApp.close()
     },

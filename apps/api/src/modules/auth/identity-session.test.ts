@@ -45,23 +45,21 @@ describe("identity session and backend gate", () => {
     const { auth, cookie } = await setup()
     const app = new Hono()
     registerIdentityGate(app, auth)
-    app.post("/api/box-service/orders", (c) => c.json({ created: true }))
-    const response = await app.request("/api/box-service/orders", {
-      method: "POST",
+    app.get("/api/box-service", (c) => c.json({ ok: true }))
+    const response = await app.request("/api/box-service", {
       headers: { cookie },
     })
     expect(response.status).toBe(403)
     expect(await response.json()).toEqual({ error: "identity_verification_required" })
   })
 
-  test("keeps authentication, identity and signed payment callback routes reachable", async () => {
+  test("keeps authentication and identity routes reachable", async () => {
     const { auth, cookie } = await setup()
     const app = new Hono()
     registerIdentityGate(app, auth)
     for (const path of [
       "/api/auth/login",
       "/api/auth/logout",
-      "/api/pay/alipay/notify",
       "/api/identity-verification/attempts",
     ])
       app.post(path, (c) => c.json({ reached: true }))
@@ -69,7 +67,6 @@ describe("identity session and backend gate", () => {
     for (const path of [
       "/api/auth/login",
       "/api/auth/logout",
-      "/api/pay/alipay/notify",
       "/api/identity-verification/attempts",
     ])
       expect((await app.request(path, { method: "POST", headers: { cookie } })).status).toBe(200)
@@ -110,16 +107,18 @@ describe("identity session and backend gate", () => {
     ).toBe(403)
   })
 
-  test("does not exempt arbitrary notify paths or different methods", async () => {
+  test("does not exempt arbitrary paths or different methods", async () => {
     const { auth, cookie } = await setup()
     const app = new Hono()
     registerIdentityGate(app, auth)
     app.post("/api/tasks/notify", (c) => c.json({ reached: true }))
-    app.get("/api/pay/alipay/notify", (c) => c.json({ reached: true }))
+    app.get("/api/identity-verification/attempts", (c) => c.json({ reached: true }))
     expect(
       (await app.request("/api/tasks/notify", { method: "POST", headers: { cookie } })).status,
     ).toBe(403)
-    expect((await app.request("/api/pay/alipay/notify", { headers: { cookie } })).status).toBe(403)
+    expect(
+      (await app.request("/api/identity-verification/attempts", { headers: { cookie } })).status,
+    ).toBe(403)
   })
 
   test("never applies human identity rules to agent callbacks", async () => {

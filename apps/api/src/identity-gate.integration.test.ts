@@ -73,7 +73,6 @@ integrationTest(
       const cookie = await login("tenant@example.test")
       const anotherSession = await login("tenant@example.test")
       for (const path of [
-        "/api/box-service/orders",
         "/api/tasks",
         "/api/groups/33333333-3333-4333-8333-333333333333/dispatches",
       ]) {
@@ -81,6 +80,9 @@ integrationTest(
         expect(response.status).toBe(403)
         expect(await response.json()).toEqual({ error: "identity_verification_required" })
       }
+      const gatedBox = await app.request("/api/box-service", { headers: { cookie } })
+      expect(gatedBox.status).toBe(403)
+      expect(await gatedBox.json()).toEqual({ error: "identity_verification_required" })
       const before = await app.request("/api/auth/session", { headers: { cookie } })
       expect(await before.json()).toMatchObject({
         user: { isPlatformAdmin: false, identity: { required: true, canAccessBusiness: false } },
@@ -191,7 +193,6 @@ integrationTest(
       ).toBe(200)
       expect(calls).toBe(2)
       expect((await app.request("/agent/heartbeat", { method: "POST" })).status).toBe(401)
-      expect((await app.request("/api/pay/alipay/notify", { method: "POST" })).status).not.toBe(403)
     } finally {
       await runtime.close()
       await db.close()

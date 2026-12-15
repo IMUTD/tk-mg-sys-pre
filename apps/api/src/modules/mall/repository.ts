@@ -25,7 +25,6 @@ import {
   type WalletFilter,
   yuanToCents,
 } from "./model"
-import { createPostgresRechargeRepository, type RechargeRepository } from "./recharge-repository"
 import {
   availableInventory,
   createPostgresTransferRepository,
@@ -34,7 +33,6 @@ import {
 import { applyDelta, createOrderNo, lockWallet, UNASSIGNED_GROUP_ID } from "./wallet-lock"
 
 export type MallRepository = InvoiceRepository &
-  RechargeRepository &
   TransferRepository & {
     adjust(actorId: string, input: AdjustInput): Promise<AdjustResult>
     cancelOrder(actorId: string, orderId: string, reason: string): Promise<CancelOrderResult>
@@ -229,7 +227,6 @@ const findReplay = async (
 export const createPostgresMallRepository = (client: Sql): MallRepository => ({
   ...createPostgresTransferRepository(client),
   ...createPostgresInvoiceRepository(client),
-  ...createPostgresRechargeRepository(client),
   cancelOrder: (actorId, orderId, reason) =>
     client.begin(async (transaction) => {
       const owners = await transaction<{ readonly groupId: string }[]>`

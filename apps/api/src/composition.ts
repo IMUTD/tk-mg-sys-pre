@@ -30,7 +30,6 @@ import { type IdentityConfig, parseIdentityConfig } from "./modules/identity-ver
 import { createIdentityProvider } from "./modules/identity-verification/provider"
 import { createIdentityService } from "./modules/identity-verification/service"
 import type { IdentityProvider } from "./modules/identity-verification/types"
-import { alipayConfigFromEnvironment, createAlipayGateway } from "./modules/mall/alipay"
 import { createPostgresMallRepository } from "./modules/mall/repository"
 import { createMallService } from "./modules/mall/service"
 import { createPostgresPagePermissionRepository } from "./modules/members/page-permission-repository"
@@ -64,9 +63,7 @@ export type ProductionApp = {
   readonly app: Hono
   readonly checkReadiness: () => Promise<void>
   readonly close: () => Promise<void>
-  readonly sweepRecharges: () => Promise<void>
   readonly purgeExpiredRows: () => Promise<void>
-  readonly sweepPendingOrders: () => Promise<void>
 }
 export const createProductionApp = (config: ProductionAppConfig): ProductionApp => {
   const client = createSqlClient(config.databaseUrl)
@@ -124,9 +121,7 @@ export const createProductionApp = (config: ProductionAppConfig): ProductionApp 
     pagePermissions: createPostgresPagePermissionRepository(client),
     repository: memberRepository,
   })
-  const alipayConfig = alipayConfigFromEnvironment(process.env)
   const mallService = createMallService({
-    alipay: alipayConfig === null ? null : createAlipayGateway(alipayConfig),
     auditRepository,
     repository: createPostgresMallRepository(client),
   })
@@ -177,7 +172,7 @@ export const createProductionApp = (config: ProductionAppConfig): ProductionApp 
     (groupId, taskId) => dispatchRepository.autoReplay(groupId, taskId),
     cipher,
   )
-  const boxService = registerBoxService(app, client, auditRepository)
+  registerBoxService(app, client, authService, auditRepository)
   registerCustomerRoutes(
     app,
     authService,
@@ -207,7 +202,5 @@ export const createProductionApp = (config: ProductionAppConfig): ProductionApp 
       await purgeExpiredOperationalRows(client)
       await identityService.cleanupExpired()
     },
-    sweepRecharges: () => mallService.sweepRecharges(),
-    sweepPendingOrders: boxService.sweepPendingOrders,
   }
 }

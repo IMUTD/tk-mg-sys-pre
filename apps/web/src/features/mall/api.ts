@@ -96,14 +96,6 @@ const InvoiceQuotaSchema = z.object({
 })
 export type InvoiceQuota = z.infer<typeof InvoiceQuotaSchema>
 
-const RechargeOrderSchema = z.object({
-  amountCents: z.number().int(),
-  orderNo: z.string(),
-  points: z.number().int(),
-  status: z.enum(["unpaid", "paid", "closed"]),
-})
-export type RechargeOrder = z.infer<typeof RechargeOrderSchema>
-
 const pageOf = <Schema extends z.ZodType>(item: Schema) =>
   z.object({ items: z.array(item), total: z.number().int() })
 
@@ -170,15 +162,9 @@ export type PurchaseResult = {
 
 export interface MallApi {
   createInvoice(groupId: string, input: InvoiceCreateInput): Promise<InvoiceRecord>
-  createRecharge(
-    groupId: string,
-    input: { readonly amountYuan: string; readonly idempotencyKey: string },
-  ): Promise<RechargeOrder & { readonly payUrl: string | null }>
   invoiceFileUrl(groupId: string, invoiceId: string): string
   invoiceQuota(groupId: string): Promise<InvoiceQuota>
   invoices(groupId: string, query: InvoiceQuery): Promise<Paged<InvoiceRecord>>
-  paymentConfig(): Promise<{ readonly alipay: boolean }>
-  rechargeStatus(groupId: string, orderNo: string): Promise<RechargeOrder>
   ledger(groupId: string, query: LedgerQuery): Promise<Paged<PointRecord>>
   orderItems(groupId: string, orderId: string): Promise<readonly ShipmentItem[]>
   orders(groupId: string, query: OrderQuery): Promise<Paged<ShopOrder>>
@@ -202,7 +188,6 @@ const errorMessages: Readonly<Record<string, string>> = {
   product_not_found: "商品不存在",
   product_unavailable: "商品已下架",
   invalid_adjust_request: "调账内容不正确，请检查后重试",
-  alipay_unavailable: "支付宝充值还没有开通，请联系平台人工充值",
   invalid_invoice_request: "发票内容不正确，请检查后重试",
   invalid_refund_request: "请填写退款原因",
   invalid_ship_request: "发货内容不正确，请检查后重试",
@@ -319,10 +304,6 @@ export const createMallApi = (apiBaseUrl = "/api"): MallApi => {
       InvoiceSchema.parse(
         await client.post(`${groupPath(groupId)}/invoices`, { json: input }).json(),
       ),
-    createRecharge: async (groupId, input) =>
-      RechargeOrderSchema.extend({ payUrl: z.string().nullable() }).parse(
-        await client.post(`${groupPath(groupId)}/recharges`, { json: input }).json(),
-      ),
     invoiceFileUrl: (groupId, invoiceId) =>
       `${apiBaseUrl}/${groupPath(groupId)}/invoices/${encodeURIComponent(invoiceId)}/file`,
     invoiceQuota: async (groupId) =>
@@ -330,12 +311,6 @@ export const createMallApi = (apiBaseUrl = "/api"): MallApi => {
     invoices: async (groupId, query) =>
       InvoicePageSchema.parse(
         await client.get(`${groupPath(groupId)}/invoices`, { searchParams: query }).json(),
-      ),
-    paymentConfig: async () =>
-      z.object({ alipay: z.boolean() }).parse(await client.get("mall/payment-config").json()),
-    rechargeStatus: async (groupId, orderNo) =>
-      RechargeOrderSchema.parse(
-        await client.get(`${groupPath(groupId)}/recharges/${encodeURIComponent(orderNo)}`).json(),
       ),
     ledger: async (groupId, query) => {
       const page = LedgerPageSchema.parse(

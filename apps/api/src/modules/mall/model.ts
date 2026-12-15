@@ -147,11 +147,6 @@ const YuanSchema = z
   .regex(/^\d{1,8}(\.\d{1,2})?$/)
   .refine((value) => yuanToCents(value) > 0)
 
-export const AlipayRechargeInputSchema = z.object({
-  amountYuan: YuanSchema,
-  idempotencyKey: IdempotencyKeySchema,
-})
-
 export const InvoiceTypeSchema = z.enum(["normal", "special"])
 export const InvoiceTitleTypeSchema = z.enum(["company", "personal"])
 export const InvoiceStatusSchema = z.enum(["pending", "issued", "rejected"])
@@ -230,13 +225,6 @@ export type MallInvoice = {
   readonly title: string
   readonly titleType: z.infer<typeof InvoiceTitleTypeSchema>
   readonly updatedAt: string
-}
-
-export type RechargeOrder = {
-  readonly amountCents: number
-  readonly orderNo: string
-  readonly points: number
-  readonly status: "closed" | "paid" | "unpaid"
 }
 
 export const WalletQuerySchema = z.object({
@@ -450,7 +438,6 @@ export type ShipmentItem = {
 }
 
 export type MallErrorCode =
-  | "alipay_unavailable"
   | "group_not_found"
   | "idempotency_conflict"
   | "insufficient_balance"

@@ -14,7 +14,6 @@ import { writeAuditEvent } from "../audit/service"
 import type { AuthService, SessionPrincipal } from "../auth/service"
 import {
   AdjustInputSchema,
-  AlipayRechargeInputSchema,
   CancelOrderInputSchema,
   InvoiceCreateSchema,
   InvoiceNumberSchema,
@@ -71,8 +70,7 @@ const NOT_FOUND_CODES: readonly MallErrorCode[] = [
   "resource_not_found",
 ]
 
-const statusFor = (code: MallErrorCode): 404 | 409 | 503 =>
-  code === "alipay_unavailable" ? 503 : NOT_FOUND_CODES.includes(code) ? 404 : 409
+const statusFor = (code: MallErrorCode): 404 | 409 => (NOT_FOUND_CODES.includes(code) ? 404 : 409)
 
 const isDeadlock = (error: unknown): boolean =>
   typeof error === "object" && error !== null && "code" in error && error.code === "40P01"
@@ -201,16 +199,7 @@ export const registerMallRoutes = (
     return context.json({ items: await service.listWallets(principal.scope.groupIds) })
   })
 
-  app.get("/api/mall/payment-config", async (context) => {
-    const principal = await sessionPrincipal(context, authService)
-    if (principal === null) return context.json({ error: "authentication_required" }, 401)
-    if (!MALL_PAGES.some((page) => canViewPage(principal.scope, page))) {
-      return denied(context, principal.userId, "mall.payment.config", "mall")
-    }
-    return context.json({ alipay: service.alipayEnabled() })
-  })
-
-  /** 平台方能查看任意分组，但只有分组成员才能替分组花钱、充值和开票。 */
+  /** 平台方能查看任意分组，但只有分组成员才能替分组花钱和开票。 */
   const authorizeMember = async (context: Context, action: string, pageKey: string) => {
     const authorization = await authorizeGroup(context, action, pageKey)
     if ("response" in authorization) return authorization
@@ -222,41 +211,6 @@ export const registerMallRoutes = (
     }
     return authorization
   }
-
-  app.post("/api/groups/:groupId/mall/recharges", async (context) => {
-    const authorization = await authorizeMember(context, "mall.alipay.create", PageKey.MallRecords)
-    if ("response" in authorization) return authorization.response
-    const input = await parseJson(context.req.raw, AlipayRechargeInputSchema)
-    if (input === null) return context.json({ error: "invalid_recharge_request" }, 400)
-    return mallResponse(context, async () =>
-      context.json(
-        await service.createRecharge(authorization.principal.userId, authorization.groupId, input),
-        201,
-      ),
-    )
-  })
-
-  app.get("/api/groups/:groupId/mall/recharges/:orderNo", async (context) => {
-    const authorization = await authorizeGroup(context, "mall.alipay.status", PageKey.MallRecords)
-    if ("response" in authorization) return authorization.response
-    return mallResponse(context, async () =>
-      context.json(
-        await service.rechargeStatus(authorization.groupId, context.req.param("orderNo") ?? ""),
-      ),
-    )
-  })
-
-  // 支付宝的服务器调用这个地址，所以没有登录态，靠验签确认来源。
-  app.post("/api/pay/alipay/mall/notify", async (context) => {
-    const body = await context.req.parseBody().catch(() => null)
-    if (body === null) return context.text("failure")
-    const params = Object.fromEntries(
-      Object.entries(body).flatMap(([key, value]) =>
-        typeof value === "string" ? [[key, value]] : [],
-      ),
-    ) as Record<string, string>
-    return context.text(await service.handleAlipayNotify(params))
-  })
 
   app.get("/api/groups/:groupId/mall/invoice-quota", async (context) => {
     const authorization = await authorizeGroup(context, "mall.invoice.quota", PageKey.MallInvoices)

@@ -7,7 +7,6 @@ const exemptions = new Set([
   "POST /api/auth/login",
   "POST /api/auth/logout",
   "GET /api/auth/session",
-  "POST /api/pay/alipay/notify",
   "GET /api/identity-verification/me",
   "POST /api/identity-verification/attempts",
   "POST /api/identity-verification/face",

@@ -2,7 +2,6 @@ import {
   Button,
   Card,
   Input,
-  Modal,
   Select,
   Space,
   Statistic,
@@ -41,7 +40,6 @@ type OrderList = {
   readonly orders: readonly OrderRow[]
   readonly page: number
   readonly pageSize: number
-  readonly scope: "all" | "own"
   readonly summary: {
     readonly paidAmount: string
     readonly paidCount: number
@@ -102,32 +100,32 @@ const BoxOrdersPanel = () => {
   const [list, setList] = useState<OrderList | null>(null)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
-  const [reconciling, setReconciling] = useState("")
-  const [refunding, setRefunding] = useState<OrderRow | null>(null)
-  const [refundReason, setRefundReason] = useState("")
-  const [refundError, setRefundError] = useState("")
-  const [refundSending, setRefundSending] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
-    const params = new URLSearchParams({
-      page: String(page),
-      pageSize: String(pageSize),
-    })
-    if (applied.status !== "") params.set("status", applied.status)
-    if (applied.from !== "") params.set("from", applied.from)
-    if (applied.to !== "") params.set("to", applied.to)
-    if (applied.keyword !== "") params.set("q", applied.keyword)
-    const response = await apiFetch(`/api/box-service/orders?${params.toString()}`, {
-      credentials: "include",
-    })
-    setLoading(false)
-    if (!response.ok) {
-      setError(await readError(response))
-      return
+    try {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+      })
+      if (applied.status !== "") params.set("status", applied.status)
+      if (applied.from !== "") params.set("from", applied.from)
+      if (applied.to !== "") params.set("to", applied.to)
+      if (applied.keyword !== "") params.set("q", applied.keyword)
+      const response = await apiFetch(`/api/box-service/orders?${params.toString()}`, {
+        credentials: "include",
+      })
+      if (!response.ok) {
+        setError(await readError(response))
+        return
+      }
+      setList((await response.json()) as OrderList)
+      setError("")
+    } catch {
+      setError("请求失败，请稍后重试")
+    } finally {
+      setLoading(false)
     }
-    setList((await response.json()) as OrderList)
-    setError("")
   }, [applied, page, pageSize])
 
   useEffect(() => {
@@ -139,57 +137,12 @@ const BoxOrdersPanel = () => {
     setApplied({ from, keyword: keyword.trim(), status, to })
   }
 
-  const reconcile = async (outTradeNo: string) => {
-    setReconciling(outTradeNo)
-    setError("")
-    const response = await apiFetch("/api/box-service/orders/reconcile", {
-      body: JSON.stringify({ outTradeNo }),
-      credentials: "include",
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    })
-    setReconciling("")
-    if (!response.ok) {
-      setError(await readError(response))
-      return
-    }
-    await load()
-  }
-
-  const openRefund = (row: OrderRow) => {
-    setRefunding(row)
-    setRefundReason("")
-    setRefundError("")
-  }
-
-  const refund = async () => {
-    if (refunding === null) return
-    setRefundSending(true)
-    const response = await apiFetch(
-      `/api/box-service/orders/${encodeURIComponent(refunding.outTradeNo)}/refund`,
-      {
-        body: JSON.stringify({ reason: refundReason.trim() }),
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      },
-    )
-    setRefundSending(false)
-    if (!response.ok) {
-      setRefundError(await readError(response))
-      return
-    }
-    setRefunding(null)
-    await load()
-  }
-
-  const scope = list?.scope ?? "own"
   const summary = list?.summary
 
   return (
     <>
       <Typography.Paragraph type="secondary">
-        {scope === "all" ? "系统账号查看全部时长订单。" : "这里显示你和下级账号的消费。"}
+        系统账号查看历史时长订单与费用记录。
       </Typography.Paragraph>
       <div style={{ display: "flex", gap: 32, marginBottom: 16 }}>
         <Statistic prefix="¥" title="已支付金额" value={summary?.paidAmount ?? "0.00"} />
@@ -215,7 +168,7 @@ const BoxOrdersPanel = () => {
         <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
         <Input
           allowClear
-          placeholder={scope === "all" ? "订单号、设备 ID、买家" : "订单号、设备 ID"}
+          placeholder="订单号、设备 ID、买家"
           style={{ width: 260 }}
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
@@ -229,7 +182,7 @@ const BoxOrdersPanel = () => {
       <Table<OrderRow>
         rowKey="outTradeNo"
         loading={loading}
-        scroll={{ x: 1280 }}
+        scroll={{ x: 1140 }}
         dataSource={[...(list?.orders ?? [])]}
         pagination={{
           current: page,
@@ -249,15 +202,10 @@ const BoxOrdersPanel = () => {
             width: 180,
           },
           { title: "商户订单号", dataIndex: "outTradeNo" },
-          ...(scope === "all"
-            ? [
-                {
-                  title: "买家",
-                  render: (_value: unknown, row: OrderRow) =>
-                    row.buyerName || row.buyerEmail || "—",
-                },
-              ]
-            : []),
+          {
+            title: "买家",
+            render: (_value: unknown, row: OrderRow) => row.buyerName || row.buyerEmail || "—",
+          },
           { title: "设备 ID", dataIndex: "externalId" },
           {
             title: "时长",
@@ -274,7 +222,7 @@ const BoxOrdersPanel = () => {
               const tag = <Tag color={statusColor[value]}>{statusLabel[value]}</Tag>
               if (value === "paid" && row.deviceMissing)
                 return (
-                  <Tooltip title="付款时这台盒子已不存在，时长没有加上，需要人工处理或退款">
+                  <Tooltip title="付款时这台盒子已不存在，时长没有加上">
                     <Space size={4}>
                       {tag}
                       <Tag color="error">盒子不存在</Tag>
@@ -293,61 +241,8 @@ const BoxOrdersPanel = () => {
             render: (value: string | null) => formatTime(value),
             width: 180,
           },
-          {
-            title: "操作",
-            width: 140,
-            render: (_value: unknown, row: OrderRow) => {
-              // A closed order may still have been paid if Alipay's notify never arrived.
-              if (row.status === "pending" || row.status === "closed")
-                return (
-                  <Button
-                    loading={reconciling === row.outTradeNo}
-                    onClick={() => void reconcile(row.outTradeNo)}
-                  >
-                    查询支付结果
-                  </Button>
-                )
-              if (row.status === "paid" && scope === "all")
-                return (
-                  <Button danger onClick={() => openRefund(row)}>
-                    退款
-                  </Button>
-                )
-              return "—"
-            },
-          },
         ]}
       />
-      <Modal
-        destroyOnHidden
-        okButtonProps={{ danger: true, disabled: refundReason.trim() === "" }}
-        okText="确认退款"
-        open={refunding !== null}
-        title="整单退款"
-        confirmLoading={refundSending}
-        onCancel={() => setRefunding(null)}
-        onOk={() => void refund()}
-      >
-        {refunding === null ? null : (
-          <>
-            <Typography.Paragraph>
-              退回 ¥{refunding.amount} 到买家支付宝，并从设备 {refunding.externalId} 扣掉{" "}
-              {monthLabel(refunding.months)}时长。扣完已过期的盒子会马上不能下发新任务。
-            </Typography.Paragraph>
-            <Input.TextArea
-              maxLength={200}
-              placeholder="退款原因"
-              value={refundReason}
-              onChange={(event) => setRefundReason(event.target.value)}
-            />
-            {refundError !== "" ? (
-              <Typography.Paragraph style={{ marginTop: 8 }} type="danger">
-                {refundError}
-              </Typography.Paragraph>
-            ) : null}
-          </>
-        )}
-      </Modal>
     </>
   )
 }

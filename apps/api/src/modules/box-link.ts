@@ -1223,15 +1223,10 @@ export const registerBoxLink = (
       path.startsWith("/api/behavior-chains")
     )
       pages = [PageKey.Behaviors]
-    // Buying belongs to the duration page; the payment return lands there too, so either
-    // page may ask Alipay for an order's result.
-    else if (path === "/api/box-service/orders" && context.req.method === "POST")
-      pages = [PageKey.BoxService]
-    else if (path === "/api/box-service/orders/reconcile")
-      pages = [PageKey.BoxService, PageKey.BoxOrders]
     else if (path.startsWith("/api/box-service/orders") || path === "/api/box-service/fees")
       pages = [PageKey.BoxOrders]
-    else if (path.startsWith("/api/box-service")) pages = [PageKey.BoxService]
+    else if (path === "/api/box-service" || path.startsWith("/api/box-service/"))
+      pages = [PageKey.BoxService]
     else if (path.startsWith("/api/box-") || path === "/api/devices/labels")
       pages = [PageKey.Devices]
     else if (

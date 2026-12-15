@@ -6,7 +6,7 @@ import { MallError } from "./model"
 /** 系统预置的“未分配”分组不属于任何租户，不能持有积分。 */
 export const UNASSIGNED_GROUP_ID = "00000000-0000-4000-8000-000000000001"
 
-export const createOrderNo = (prefix: "A" | "M" | "P"): string => {
+export const createOrderNo = (prefix: "M" | "P"): string => {
   const day = new Date().toISOString().slice(0, 10).replaceAll("-", "")
   return `${prefix}${day}${randomBytes(5).toString("hex").toUpperCase()}`
 }

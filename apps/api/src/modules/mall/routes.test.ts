@@ -142,16 +142,10 @@ const setup = (overrides: Partial<MallRepository> = {}) => {
       return { ...product, ...input }
     },
     listAllWallets: async () => ({ items: [], total: 0 }),
-    closeRecharge: async () => undefined,
     createInvoice: async (_actor, groupId, input) => {
       calls.push({ args: { groupId, input }, method: "createInvoice" })
       return { invoice: invoiceRow, replayed: false }
     },
-    createRecharge: async (_actor, groupId, input) => {
-      calls.push({ args: { groupId, input }, method: "createRecharge" })
-      return { amountCents: 100, orderNo: "A1", points: 100, replayed: false, status: "unpaid" }
-    },
-    findRecharge: async () => ({ amountCents: 100, orderNo: "A1", points: 100, status: "unpaid" }),
     invoiceFile: async (invoiceId, groupId) => {
       calls.push({ args: { groupId, invoiceId }, method: "invoiceFile" })
       return { content: new TextEncoder().encode("%PDF-1"), fileName: "发票-1.pdf" }
@@ -180,8 +174,6 @@ const setup = (overrides: Partial<MallRepository> = {}) => {
       calls.push({ args: { invoiceId, reason }, method: "rejectInvoice" })
       return { invoice: invoiceRow, replayed: false }
     },
-    settleRecharge: async () => ({ result: "already" }),
-    staleRecharges: async () => [],
     listShipment: async (groupId, requestedOrder) => {
       calls.push({ args: { groupId, requestedOrder }, method: "listShipment" })
       return [{ id: resourceRecordId, kind: "account", name: "jp_001" }]
@@ -360,7 +352,7 @@ describe("mall routes", () => {
     const { calls, send } = setup()
     expect((await send("/api/mall/wallets", "sales")).status).toBe(404)
     expect((await send("/api/mall/products", "sales")).status).toBe(404)
-    for (const resource of ["ledger", "orders", "invoices", "invoice-quota", "recharges"]) {
+    for (const resource of ["ledger", "orders", "invoices", "invoice-quota"]) {
       expect((await send(`/api/groups/${ownGroup}/mall/${resource}`, "sales")).status).toBe(404)
     }
     expect((await send(`/api/groups/${ownGroup}/mall/orders`, "sales", purchaseBody)).status).toBe(
@@ -808,35 +800,28 @@ describe("invoice, refund and payment routes", () => {
     expect(raw[0]).toMatchObject({ available: 2, inventoryGroupName: "平台库存", stock: 5 })
   })
 
-  it("reports payment as unavailable until Alipay is configured", async () => {
-    const { calls, send } = setup()
-    const config = await send("/api/mall/payment-config", "tenant", undefined, "GET")
-    expect(await config.json()).toEqual({ alipay: false })
-    const path = `/api/groups/${ownGroup}/mall/recharges`
-    const response = await send(path, "tenant", { amountYuan: "1", idempotencyKey: key })
-    expect(response.status).toBe(503)
-    expect(await response.json()).toEqual({ error: "alipay_unavailable" })
-    expect(calls).toEqual([])
-  })
-
-  it("does not let a non-member recharge a group", async () => {
-    const { send } = setup()
-    const path = `/api/groups/${ownGroup}/mall/recharges`
-    expect((await send(path, "platform", { amountYuan: "1", idempotencyKey: key })).status).toBe(
-      404,
-    )
-  })
-
-  it("answers an unsigned notify with failure, without logging in", async () => {
-    const { raw } = setup()
-    const form = new URLSearchParams({
-      out_trade_no: "A1",
-      total_amount: "1.00",
-      trade_status: "TRADE_SUCCESS",
-    })
-    const response = await raw("/api/pay/alipay/mall/notify", form, {
-      "content-type": "application/x-www-form-urlencoded",
-    })
-    expect(await response.text()).toBe("failure")
+  it("does not mount removed online Alipay payment endpoints", async () => {
+    const { raw, send } = setup()
+    expect((await send("/api/mall/payment-config", "tenant", undefined, "GET")).status).toBe(404)
+    expect(
+      (
+        await send(`/api/groups/${ownGroup}/mall/recharges`, "tenant", {
+          amountYuan: "1",
+          idempotencyKey: key,
+        })
+      ).status,
+    ).toBe(404)
+    expect(
+      (await send(`/api/groups/${ownGroup}/mall/recharges/A1`, "tenant", undefined, "GET")).status,
+    ).toBe(404)
+    expect(
+      (
+        await raw(
+          "/api/pay/alipay/mall/notify",
+          new URLSearchParams({ out_trade_no: "A1", trade_status: "TRADE_SUCCESS" }),
+          { "content-type": "application/x-www-form-urlencoded" },
+        )
+      ).status,
+    ).toBe(404)
   })
 })
