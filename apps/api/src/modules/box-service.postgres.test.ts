@@ -92,65 +92,12 @@ const setup = async (): Promise<Fixture> => {
   }
 }
 
-type OrdersBody = {
-  readonly orders: readonly {
-    buyerEmail?: string
-    deviceMissing: boolean
-    outTradeNo: string
-    status: string
-  }[]
-  readonly scope: string
-  readonly summary: {
-    readonly paidAmount: string
-    readonly paidCount: number
-    readonly pendingCount: number
-    readonly refundedAmount: string
-    readonly refundedCount: number
-  }
-  readonly total: number
-}
-type BoxesBody = { readonly boxes: readonly { externalId: string }[] }
-type FeesBody = {
-  readonly available: boolean
-  readonly fees: readonly { amount: string; boxId: string; ownerEmail?: string }[]
-  readonly scope: string
-  readonly summary: { amount: string; count: number }
-  readonly total: number
+type BoxesBody = {
+  readonly boxes: readonly { externalId: string; ownerEmail: string; ownerName: string }[]
 }
 
 const readJson = async <Body>(response: Promise<Response>): Promise<Body> =>
   (await (await response).json()) as Body
-
-const createBoxFeeTable = async (database: MigratedTestDatabase): Promise<void> => {
-  // Same shape init-tool creates; this repository never creates it in production.
-  await database.client`
-    create table box_fee (
-      id uuid primary key default gen_random_uuid(),
-      box_id text not null,
-      amount_yuan int not null,
-      note text not null default '',
-      created_at timestamptz not null default now()
-    )
-  `
-  await database.client`
-    insert into box_fee (box_id, amount_yuan, note) values
-      ('box-a', 30, 'a fee'), ('box-b', 50, 'b fee'), ('box-free', 70, 'free fee')
-  `
-}
-
-const insertOrder = async (
-  database: MigratedTestDatabase,
-  outTradeNo: string,
-  buyer: string,
-  externalId: string,
-  status = "pending",
-  deviceMissing = false,
-): Promise<void> => {
-  await database.client`
-    insert into box_service_order (out_trade_no, external_id, buyer_user_id, months, amount, status, device_missing)
-    values (${outTradeNo}, ${externalId}, ${buyer}, 1, '100.00', ${status}, ${deviceMissing})
-  `
-}
 
 describe("box service PostgreSQL integration", () => {
   databaseIntegrationTest("records the creator as parent of a new member", async () => {
@@ -178,7 +125,7 @@ describe("box service PostgreSQL integration", () => {
   })
 
   databaseIntegrationTest(
-    "denies non-platform accounts on every box-service endpoint and records denied audits",
+    "denies non-platform accounts on /api/box-service and records denied audits",
     async () => {
       const fixture = await setup()
       const service = createMemberService({
@@ -198,7 +145,6 @@ describe("box service PostgreSQL integration", () => {
         insert into app_user (id, email, display_name, password_hash, role, provisioned_by, is_platform, is_customer)
         values (${unmarkedAdminId}, 'customer@test.internal', '客户方', 'x', 'administrator', 'sys', false, true)
       `
-      await createBoxFeeTable(fixture.database)
       const tokens = [
         await fixture.sessionFor(member.id),
         await fixture.sessionFor(adminAId),
@@ -206,25 +152,20 @@ describe("box service PostgreSQL integration", () => {
       ]
 
       expect((await fixture.request("", "/api/box-service")).status).toBe(401)
-      expect((await fixture.request("", "/api/box-service/orders")).status).toBe(401)
-      expect((await fixture.request("", "/api/box-service/fees")).status).toBe(401)
-
       for (const token of tokens) {
         expect((await fixture.request(token, "/api/box-service")).status).toBe(403)
-        expect((await fixture.request(token, "/api/box-service/orders")).status).toBe(403)
-        expect((await fixture.request(token, "/api/box-service/fees")).status).toBe(403)
       }
 
       const denied = await fixture.database.client<{ count: number }[]>`
         select count(*)::int as count from audit_event
         where action = 'box_service.access' and outcome = 'denied'
       `
-      expect(denied[0]?.count).toBe(tokens.length * 3)
+      expect(denied[0]?.count).toBe(tokens.length)
     },
   )
 
   databaseIntegrationTest(
-    "treats only the marked platform account as allowed and removes online payment routes",
+    "treats only the marked platform account as allowed and removes order/fee/payment routes",
     async () => {
       const fixture = await setup()
       await fixture.database.client`
@@ -236,44 +177,31 @@ describe("box service PostgreSQL integration", () => {
         values (${unmarkedAdminId}, 'sys-admin@test.internal', '系统建管理员', 'x', 'administrator', 'sys', false)
       `
       const unmarked = await fixture.sessionFor(unmarkedAdminId)
-      await insertOrder(fixture.database, "order-a", adminAId, "box-a", "paid")
-      await insertOrder(fixture.database, "order-b", adminBId, "box-b", "refunded")
-      await insertOrder(fixture.database, "order-gone", operatorId, "box-gone", "paid", true)
       const platform = await fixture.sessionFor(platformId)
       const operator = await fixture.sessionFor(operatorId)
       const adminA = await fixture.sessionFor(adminAId)
 
-      const platformOrders = await readJson<OrdersBody>(
-        fixture.request(platform, "/api/box-service/orders"),
-      )
-      const refundedOrders = await readJson<OrdersBody>(
-        fixture.request(platform, "/api/box-service/orders?status=refunded"),
-      )
       const platformBoxes = await readJson<BoxesBody>(fixture.request(platform, "/api/box-service"))
-
-      expect(platformOrders.scope).toBe("all")
-      expect(platformOrders.total).toBe(3)
-      expect(platformOrders.summary).toEqual({
-        paidAmount: "200.00",
-        paidCount: 2,
-        pendingCount: 0,
-        refundedAmount: "100.00",
-        refundedCount: 1,
-      })
-      expect(platformOrders.orders.find((row) => row.outTradeNo === "order-gone")).toMatchObject({
-        deviceMissing: true,
-        status: "paid",
-      })
-      expect(refundedOrders.orders.map((row) => row.outTradeNo)).toEqual(["order-b"])
       expect(
-        platformBoxes.boxes.map((box: { externalId: string }) => box.externalId).sort(),
-      ).toEqual(["box-a", "box-b", "box-free"])
+        platformBoxes.boxes
+          .map((box) => ({
+            externalId: box.externalId,
+            ownerEmail: box.ownerEmail,
+            ownerName: box.ownerName,
+          }))
+          .sort((a, b) => a.externalId.localeCompare(b.externalId)),
+      ).toEqual([
+        { externalId: "box-a", ownerEmail: "a@test.internal", ownerName: "甲" },
+        { externalId: "box-b", ownerEmail: "b@test.internal", ownerName: "乙" },
+        { externalId: "box-free", ownerEmail: "", ownerName: "" },
+      ])
       for (const token of [operator, adminA, unmarked]) {
         expect((await fixture.request(token, "/api/box-service")).status).toBe(403)
-        expect((await fixture.request(token, "/api/box-service/orders")).status).toBe(403)
       }
 
-      // Removed Alipay payment endpoints are no longer mounted.
+      // Removed box order, fee, and Alipay payment endpoints are no longer mounted.
+      expect((await fixture.request(platform, "/api/box-service/orders")).status).toBe(404)
+      expect((await fixture.request(platform, "/api/box-service/fees")).status).toBe(404)
       expect(
         (
           await fixture.request(platform, "/api/box-service/orders", {
@@ -304,47 +232,6 @@ describe("box service PostgreSQL integration", () => {
       expect((await fixture.request("", "/api/pay/alipay/notify", { method: "POST" })).status).toBe(
         404,
       )
-    },
-  )
-
-  databaseIntegrationTest("restricts fee records to the platform account", async () => {
-    const fixture = await setup()
-    const platform = await fixture.sessionFor(platformId)
-    const adminA = await fixture.sessionFor(adminAId)
-    const missing = await readJson<FeesBody>(fixture.request(platform, "/api/box-service/fees"))
-    await createBoxFeeTable(fixture.database)
-
-    const all = await readJson<FeesBody>(fixture.request(platform, "/api/box-service/fees"))
-    const denied = await fixture.request(adminA, "/api/box-service/fees")
-    const searched = await readJson<FeesBody>(
-      fixture.request(platform, "/api/box-service/fees?q=%E4%B9%99"),
-    )
-
-    expect(missing).toMatchObject({ available: false, total: 0 })
-    expect(all).toMatchObject({ available: true, scope: "all", total: 3 })
-    expect(all.summary).toEqual({ amount: "150.00", count: 3 })
-    expect(denied.status).toBe(403)
-    expect(searched.fees.map((row: { boxId: string }) => row.boxId)).toEqual(["box-b"])
-  })
-
-  databaseIntegrationTest(
-    "truncates fractional and invalid pagination parameters instead of failing with 500",
-    async () => {
-      const fixture = await setup()
-      await createBoxFeeTable(fixture.database)
-      await insertOrder(fixture.database, "order-a", adminAId, "box-a", "paid")
-      const platform = await fixture.sessionFor(platformId)
-
-      const ordersRes = await fixture.request(
-        platform,
-        "/api/box-service/orders?page=1.3&pageSize=10.5",
-      )
-      expect(ordersRes.status).toBe(200)
-      expect(await ordersRes.json()).toMatchObject({ page: 1, pageSize: 10, total: 1 })
-
-      const feesRes = await fixture.request(platform, "/api/box-service/fees?page=abc&pageSize=0")
-      expect(feesRes.status).toBe(200)
-      expect(await feesRes.json()).toMatchObject({ page: 1, pageSize: 1, total: 3 })
     },
   )
 })

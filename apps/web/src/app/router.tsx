@@ -43,10 +43,6 @@ const AccountsListPage = lazyNamed(
 )
 const AuditPage = lazyNamed(() => import("../features/audit/page"), "AuditPage")
 const BehaviorsPage = lazyNamed(() => import("../features/behaviors/page"), "BehaviorsPage")
-const BoxOrdersPage = lazyNamed(
-  () => import("../features/box-service/orders-page"),
-  "BoxOrdersPage",
-)
 const BoxServicePage = lazyNamed(() => import("../features/box-service/page"), "BoxServicePage")
 const CustomerPage = lazyNamed(() => import("../features/customers/page"), "CustomerPage")
 const DeviceControlPage = lazyNamed(
@@ -486,10 +482,6 @@ const AuthenticatedRoutes = (): ReactNode => (
         <Route
           path="/operations/box-service"
           element={guarded(PageKey.BoxService, <BoxServicePage />)}
-        />
-        <Route
-          path="/operations/box-orders"
-          element={guarded(PageKey.BoxOrders, <BoxOrdersPage />)}
         />
         <Route
           path="/operations/devices/:deviceId/control"

@@ -1187,10 +1187,7 @@ export const registerBoxLink = (
         PageKey.StudioBackupResources,
         PageKey.Storage,
       ]
-    else if (path.startsWith("/api/box-service/orders") || path === "/api/box-service/fees")
-      pages = [PageKey.BoxOrders]
-    else if (path === "/api/box-service" || path.startsWith("/api/box-service/"))
-      pages = [PageKey.BoxService]
+    else if (path === "/api/box-service") pages = [PageKey.BoxService]
     else if (path.startsWith("/api/box-") || path === "/api/devices/labels")
       pages = [PageKey.Devices]
     else if (
@@ -1204,7 +1201,7 @@ export const registerBoxLink = (
     if (pages.length === 0) return next()
     const principal = await resolveSessionPrincipal(context, authService)
     if (principal === null) return context.json({ error: "authentication_required" }, 401)
-    const boxServicePath = path === "/api/box-service" || path.startsWith("/api/box-service/")
+    const boxServicePath = path === "/api/box-service"
     const view = pages.some((page) => canViewPage(principal.scope, page))
     const isDeleteAction =
       context.req.method === "DELETE" ||

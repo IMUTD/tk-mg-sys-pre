@@ -34,10 +34,7 @@ describe("API session recovery", () => {
     const listener = vi.fn()
     window.addEventListener("tk-mg:api-access", listener, { once: true })
     const response = Response.json({ error: "identity_verification_required" }, { status: 403 })
-    await observeApiAccess(
-      new Request(`${window.location.origin}/api/box-service/orders`),
-      response,
-    )
+    await observeApiAccess(new Request(`${window.location.origin}/api/box-service`), response)
     expect(listener).toHaveBeenCalledOnce()
     expect(await response.json()).toEqual({ error: "identity_verification_required" })
   })

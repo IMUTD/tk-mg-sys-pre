@@ -81,7 +81,7 @@ describe("members and permissions", () => {
       canView: false,
       key: "/operations/box-service",
     })
-    expect(box("/operations/box-orders")).toMatchObject({ canDelete: false, canView: false })
+    expect(box("/operations/box-orders")).toBeUndefined()
   })
 
   it("does not offer administrator as a role to filter by", async () => {

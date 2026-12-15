@@ -435,7 +435,7 @@ describe("WebApp route protection", () => {
     const operations = screen.getByRole("menuitem", { name: "运营中心" }).closest("li")
     const inOperations = within(operations as HTMLElement)
     expect(inOperations.queryByRole("link", { name: "盒子时长" })).not.toBeInTheDocument()
-    expect(inOperations.getByRole("link", { name: "时长订单" })).toBeVisible()
+    expect(inOperations.queryByRole("link", { name: "时长订单" })).not.toBeInTheDocument()
     expect(screen.getAllByRole("link", { name: "客户管理" })).toHaveLength(1)
   })
 
@@ -463,7 +463,7 @@ describe("WebApp route protection", () => {
     expect(screen.getByRole("link", { name: "盒子管理" })).toBeVisible()
   })
 
-  it("keeps box time and its orders away from a second-level member", async () => {
+  it("keeps box time away from a second-level member and redirects removed box-orders", async () => {
     renderApplication(createAuthenticatedApi(operationsDirector), "/operations/box-orders")
     expect(await pageCrumb("运营概览")).toBeVisible()
     expect(screen.queryByRole("link", { name: "盒子时长" })).not.toBeInTheDocument()

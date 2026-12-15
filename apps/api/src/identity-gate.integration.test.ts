@@ -130,10 +130,13 @@ integrationTest(
       }
       const summary = await finishFace(cookie)
       expect(summary).toMatchObject({ status: "verified", canAccessBusiness: true })
-      // Even after identity verification, non-platform accounts stay blocked from box-service APIs.
-      for (const path of ["/api/box-service", "/api/box-service/orders", "/api/box-service/fees"]) {
-        expect((await app.request(path, { headers: { cookie } })).status).toBe(403)
-      }
+      // Even after identity verification, non-platform accounts stay blocked from box-service API,
+      // and removed order/fee routes stay unmounted (404).
+      expect((await app.request("/api/box-service", { headers: { cookie } })).status).toBe(403)
+      expect((await app.request("/api/box-service/orders", { headers: { cookie } })).status).toBe(
+        404,
+      )
+      expect((await app.request("/api/box-service/fees", { headers: { cookie } })).status).toBe(404)
       const platform = await login("platform@example.test")
       expect(
         (

@@ -7,7 +7,6 @@ export const PageKey = {
   Devices: "/operations/devices",
   CloudPreview: "/operations/previews",
   BoxService: "/operations/box-service",
-  BoxOrders: "/operations/box-orders",
   Accounts: "/operations/accounts",
   AccountPool: "/operations/account-pool",
   OperationsRegistration: "/operations/registration",
@@ -63,7 +62,6 @@ export const PAGE_CATALOG: readonly PageDefinition[] = [
   { group: "运营中心", key: PageKey.Devices, label: "盒子管理" },
   { group: "运营中心", key: PageKey.CloudPreview, label: "云机预览" },
   { group: "运营中心", key: PageKey.BoxService, label: "盒子时长" },
-  { group: "运营中心", key: PageKey.BoxOrders, label: "时长订单" },
   { group: "运营中心", key: PageKey.Accounts, label: "账号管理" },
   { group: "运营中心", key: PageKey.AccountPool, label: "账号池" },
   { group: "运营中心", key: PageKey.OperationsRegistration, label: "注册池" },
@@ -121,7 +119,6 @@ const OPERATIONS_CORE_PAGES: readonly PageKey[] = [
   PageKey.Devices,
   PageKey.CloudPreview,
   PageKey.BoxService,
-  PageKey.BoxOrders,
   PageKey.Accounts,
   PageKey.AccountPool,
   PageKey.OperationsRegistration,
@@ -234,8 +231,8 @@ export const isPlatformUser = (scope: {
   readonly role: string
 }): boolean => scope.role === "administrator" && scope.restrictGroups !== true
 
-/** 盒子时长和时长订单只给平台方：客户方、盒子管理员和二级用户都不能进入，也不能被勾选开通。 */
-export const PLATFORM_ONLY_PAGE_KEYS: readonly PageKey[] = [PageKey.BoxService, PageKey.BoxOrders]
+/** 盒子时长只给平台方：客户方、盒子管理员和二级用户都不能进入，也不能被勾选开通。 */
+export const PLATFORM_ONLY_PAGE_KEYS: readonly PageKey[] = [PageKey.BoxService]
 
 const underPath = (path: string, key: string): boolean => path === key || path.startsWith(`${key}/`)
 

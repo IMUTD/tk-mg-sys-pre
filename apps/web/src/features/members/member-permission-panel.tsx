@@ -88,7 +88,7 @@ export const MemberPermissionPanel = ({
     setSaving(true)
     setError(false)
     try {
-      // 盒子时长和时长订单只给平台方，旧的角色默认值里可能还开着，保存时一并关掉。
+      // 盒子时长只给平台方，旧的角色默认值里可能还开着，保存时一并关掉。
       const allowed = pages.map((page) =>
         PLATFORM_ONLY_PAGE_KEYS.some((key) => key === page.key)
           ? { canDelete: false, canView: false, key: page.key }
