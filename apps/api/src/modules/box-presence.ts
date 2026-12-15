@@ -56,7 +56,8 @@ export const markBoxesWithoutHeartbeat = async (sql: Sql | TransactionSql): Prom
   `
   await sql`
     update box_share_entry set box_online = false
-    where device_id in (
+    where box_online = true
+      and device_id in (
       select d.id from device d
       where d.external_id is not null and d.status = 'offline'
         and not exists (

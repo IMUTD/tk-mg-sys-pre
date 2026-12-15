@@ -1096,7 +1096,8 @@ export const createDispatchRepository = (
       item.backupDeviceId === null ? [] : [item.backupDeviceId],
     )
     const backups = await sql<{ host: string; id: string }[]>`
-      select id::text as id, host from device where id = any(${backupIds}::uuid[])`
+      select id::text as id, host from device
+      where id = any(${backupIds}::uuid[]) and group_id = ${groupId}::uuid`
     return {
       accounts,
       backups: new Map(backups.map((item) => [item.id, item.host])),
@@ -1304,8 +1305,14 @@ export const createDispatchRepository = (
       for update of i`
     const first = rows[0]
     if (first === undefined) return { kind: "invalid_replay_request" as const }
-    // 账号或代理可能已经转给别的分组，这时不能再用存下来的凭据跑一次。
+    // 盒子、账号或代理可能已经转给别的分组或停用，这时不能再用存下来的凭据跑一次。
     // 这里带锁读，归属只能在本事务结束后才变。
+    const ownedDevice = await tx`
+      select id from device
+      where id = ${first.deviceId}::uuid and group_id = ${groupId}::uuid
+        and enabled and not assignment_pending
+      for key share`
+    if (ownedDevice.length === 0) return { kind: "invalid_replay_request" as const }
     if (first.accountId !== null) {
       const owned = await tx`
         select id from operation_account
@@ -2430,6 +2437,32 @@ export const createDispatchRepository = (
             and (i.status = 'incomplete' or s.fill_status = 'incomplete')
           order by coalesce(a.identifier, ''), s.sequence`
         if (gaps.length > 0) return { gaps, kind: "incomplete" as const }
+        const targetDevices = await tx<
+          {
+            readonly assignmentPending: boolean
+            readonly enabled: boolean
+            readonly groupId: string
+            readonly name: string
+          }[]
+        >`
+          select dv.id, dv.group_id::text as "groupId", dv.enabled,
+            dv.assignment_pending as "assignmentPending",
+            coalesce(nullif(dv.name, ''), dv.host) as name
+          from device dv
+          where dv.id in (
+            select i.device_id
+            from operation_dispatch_item i
+            where i.dispatch_id = any(${[...ids]}::uuid[]) and i.status = 'ready'
+          )
+          order by dv.id
+          for key share of dv`
+        const unavailable = targetDevices
+          .filter((dv) => dv.groupId !== groupId || !dv.enabled || dv.assignmentPending)
+          .map((dv) => dv.name)
+          .sort()
+        if (unavailable.length > 0) {
+          return { boxes: unavailable, kind: "device_unavailable" as const }
+        }
         const expired = await tx<{ name: string }[]>`
           select distinct coalesce(nullif(dv.name, ''), dv.host) as name
           from operation_dispatch_item i
@@ -2543,7 +2576,14 @@ export const createDispatchRepository = (
               : `dispatch:${itemId}:${first.stagePosition}:${first.repeatIndex}`
             const taskName = legacy ? first.name : first.stageName
             const parameters = group.map((step) => ({
-              input: step.parameters,
+              input:
+                step.skill === "FetchMailCode"
+                  ? Object.fromEntries(
+                      Object.entries(step.parameters).filter(
+                        ([key]) => step.sources[key] !== "account.ms_token",
+                      ),
+                    )
+                  : step.parameters,
               skill: step.skill,
             }))
             const guards = group.map((step) => step.guards)
@@ -2775,16 +2815,27 @@ export const createDispatchRepository = (
               or (${unassigned} and device_id is null)
             )`
         const tasks = await tx<{ id: string }[]>`
-          select id::text as id from execution_task
-          where group_id = ${groupId}::uuid and ${!byDispatch} and ${hasDevices} and device_id = any(${ids}::uuid[])
-          union
-          select execution_task_id::text as id from operation_dispatch_item
-          where execution_task_id is not null and ${itemFilter}
-          union
-          select id::text as id from execution_task
-          where group_id = ${groupId}::uuid and dispatch_item_id in (
-            select id from operation_dispatch_item where ${itemFilter}
-          )`
+          select t.id::text as id
+          from execution_task t
+          where t.id in (
+            select id from execution_task
+            where group_id = ${groupId}::uuid and ${!byDispatch} and ${hasDevices} and device_id = any(${ids}::uuid[])
+            union
+            select execution_task_id as id from operation_dispatch_item
+            where execution_task_id is not null and ${itemFilter}
+            union
+            select id from execution_task
+            where group_id = ${groupId}::uuid and dispatch_item_id in (
+              select id from operation_dispatch_item where ${itemFilter}
+            )
+          )
+            and t.group_id = ${groupId}::uuid
+            and t.status not in ('dispatching', 'running', 'ood', 'needs_reconciliation')
+            and not exists (
+              select 1 from execution_task_device_lease l
+              where l.task_id = t.id and l.released_at is null
+            )
+          for update of t`
         const taskIds = tasks.map((task) => task.id)
         let removed = 0
         if (taskIds.length > 0) {
@@ -2825,6 +2876,11 @@ export const createDispatchRepository = (
         const removedItems = await tx<{ dispatchId: string }[]>`
           delete from operation_dispatch_item
           where ${itemFilter}
+            and not exists (
+              select 1 from execution_task t
+              where t.dispatch_item_id = operation_dispatch_item.id
+                or t.id = operation_dispatch_item.execution_task_id
+            )
           returning dispatch_id::text as "dispatchId"`
         const dispatchIds = [...new Set(removedItems.map((item) => item.dispatchId))]
         if (dispatchIds.length > 0) {
@@ -2962,6 +3018,7 @@ export const createDispatchRepository = (
           repeatIndex: number
           sequence: number
           skill: string
+          sources: Record<string, string>
           stageName: string
           stagePosition: number
           stepStatus: string
@@ -2983,6 +3040,7 @@ export const createDispatchRepository = (
           s.stage_position as "stagePosition", s.stage_name as "stageName",
           s.repeat_index as "repeatIndex", s.repeat_count as "repeatCount",
           coalesce(es.parameters, s.parameters) as parameters,
+          s.sources,
           coalesce(es.status, s.fill_status) as "stepStatus",
           coalesce(et.id::text, '') as "taskId",
           coalesce(et.status, '') as "taskStatus",

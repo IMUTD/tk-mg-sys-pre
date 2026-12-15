@@ -2,8 +2,9 @@ import { EditOutlined, PlusOutlined } from "@ant-design/icons"
 import { App, Button, Card, Input, Modal, Space } from "antd"
 import { type ReactNode, useEffect, useState } from "react"
 
+import { apiFetch } from "../../lib/api/api-fetch"
 import { NasObjectList } from "./nas-list"
-import { type NasCard, probeNasLogin, readNasCards, readNasPrefix } from "./nas-s3"
+import { isHttpUrl, type NasCard, probeNasLogin, readNasCards, readNasPrefix } from "./nas-s3"
 
 type NasCardsProps = {
   readonly canDelete: boolean
@@ -13,22 +14,22 @@ type NasCardsProps = {
 type Draft = {
   readonly bucket: string
   readonly endpoint: string
+  readonly hasPassword: boolean
   readonly id: string
   readonly loginUrl: string
   readonly name: string
   readonly password: string
-  readonly savedPassword: string
   readonly username: string
 }
 
 const emptyDraft = (): Draft => ({
   bucket: "",
   endpoint: "",
+  hasPassword: false,
   id: crypto.randomUUID(),
   loginUrl: "",
   name: "",
   password: "",
-  savedPassword: "",
   username: "",
 })
 
@@ -38,13 +39,15 @@ const s3Address = (card: Pick<NasCard, "endpoint" | "loginUrl">): string =>
 const draftFrom = (card: NasCard): Draft => ({
   bucket: card.bucket,
   endpoint: card.endpoint,
+  hasPassword: card.hasPassword,
   id: card.id,
   loginUrl: s3Address(card),
   name: card.name,
   password: "",
-  savedPassword: card.password,
   username: card.username,
 })
+
+type PersistCard = NasCard & { readonly password?: string }
 
 export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
   const { message, modal } = App.useApp()
@@ -57,20 +60,20 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
   useEffect(() => {
     let cancelled = false
     const load = async (): Promise<void> => {
-      const response = await fetch("/api/storage/configuration", { credentials: "same-origin" })
+      const response = await apiFetch("/api/storage/configuration", { credentials: "same-origin" })
       if (!response.ok || cancelled) return
       const payload: unknown = await response.json()
       setItems(readNasCards(payload))
       setPrefix(readNasPrefix(payload))
     }
-    void load()
+    void load().catch(() => undefined)
     return () => {
       cancelled = true
     }
   }, [])
 
-  const persist = async (next: readonly NasCard[]): Promise<boolean> => {
-    const response = await fetch("/api/storage/configuration", {
+  const persist = async (next: readonly PersistCard[]): Promise<boolean> => {
+    const response = await apiFetch("/api/storage/configuration", {
       body: JSON.stringify({
         items: next.map((item) => ({
           bucket: item.bucket,
@@ -78,7 +81,7 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
           id: item.id,
           loginUrl: item.loginUrl,
           name: item.name,
-          password: item.password,
+          ...(item.password && item.password.length > 0 ? { password: item.password } : {}),
           username: item.username,
         })),
       }),
@@ -98,83 +101,98 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
 
   const saveDraft = async (): Promise<void> => {
     if (draft === null) return
-    const password = draft.password.length > 0 ? draft.password : draft.savedPassword
+    const trimmedUrl = draft.loginUrl.trim()
     if (
       draft.name.trim().length === 0 ||
-      draft.loginUrl.trim().length === 0 ||
+      trimmedUrl.length === 0 ||
       draft.username.trim().length === 0 ||
-      password.length === 0 ||
+      (!draft.hasPassword && draft.password.length === 0) ||
       !/^[a-z0-9-]{3,63}$/.test(draft.bucket.trim())
     ) {
       message.error("名称、地址、用户名、密码、目录都要填")
       return
     }
-    const nextCard: NasCard = {
+    if (!isHttpUrl(trimmedUrl)) {
+      message.error("地址必须以 http:// 或 https:// 开头")
+      return
+    }
+    const nextCard: PersistCard = {
       bucket: draft.bucket.trim(),
       endpoint: draft.endpoint,
+      hasPassword: draft.hasPassword || draft.password.length > 0,
       id: draft.id,
-      loginUrl: draft.loginUrl.trim(),
+      loginUrl: trimmedUrl,
       name: draft.name.trim(),
-      password,
+      ...(draft.password.length > 0 ? { password: draft.password } : {}),
       prefix: "",
       username: draft.username.trim(),
     }
     const others = items.filter((item) => item.id !== nextCard.id)
     setBusy(true)
-    const saved = await persist([...others, nextCard])
-    setBusy(false)
-    if (saved) {
-      setDraft(null)
-      message.success("已保存")
+    try {
+      const saved = await persist([...others, nextCard])
+      if (saved) {
+        setDraft(null)
+        message.success("已保存")
+      }
+    } catch {
+      message.error("没有保存")
+    } finally {
+      setBusy(false)
     }
   }
 
   const testDraft = async (): Promise<void> => {
     if (draft === null) return
-    const password = draft.password.length > 0 ? draft.password : draft.savedPassword
-    setBusy(true)
-    const result = await probeNasLogin(
-      draft.loginUrl,
-      draft.username,
-      password,
-      draft.bucket,
-      prefix,
-    )
-    setBusy(false)
-    if (result.ok) {
-      setDraft({
-        ...draft,
-        endpoint: result.endpoint,
-        loginUrl: result.endpoint.length > 0 ? result.endpoint : draft.loginUrl,
-      })
-      message.success(result.message)
+    if (draft.password.length === 0) {
+      message.warning("请先输入密码再执行本地联通测试")
       return
     }
-    message.error(result.message)
+    setBusy(true)
+    try {
+      const result = await probeNasLogin(
+        draft.loginUrl,
+        draft.username,
+        draft.password,
+        draft.bucket,
+        prefix,
+      )
+      if (result.ok) {
+        setDraft({
+          ...draft,
+          endpoint: result.endpoint,
+          loginUrl: result.endpoint.length > 0 ? result.endpoint : draft.loginUrl,
+        })
+        message.success(result.message)
+        return
+      }
+      message.error(result.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const testCard = async (card: NasCard): Promise<void> => {
     setBusy(true)
-    const result = await probeNasLogin(
-      s3Address(card),
-      card.username,
-      card.password,
-      card.bucket,
-      card.prefix || prefix,
-    )
-    setBusy(false)
-    if (!result.ok) {
-      message.error(result.message)
-      return
+    try {
+      const response = await apiFetch("/api/storage/nas-refresh", {
+        body: JSON.stringify({ nasId: card.id }),
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      })
+      if (!response.ok) {
+        message.error("没有连通")
+        return
+      }
+      const body = (await response.json().catch(() => null)) as { queued?: boolean } | null
+      if (body?.queued) message.success("已下发盒子巡检，请在数据列表查看")
+      else message.warning("当前没有在线盒子可执行检测")
+    } catch {
+      message.error("没有连通")
+    } finally {
+      setBusy(false)
     }
-    message.success(result.message)
-    const address = result.endpoint.length > 0 ? result.endpoint : s3Address(card)
-    if (result.endpoint === card.endpoint && address === card.loginUrl) return
-    await persist(
-      items.map((item) =>
-        item.id === card.id ? { ...item, endpoint: address, loginUrl: address } : item,
-      ),
-    )
   }
 
   const removeCard = (card: NasCard): void => {
@@ -240,7 +258,18 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
                   联通测试
                 </Button>
                 <Button onClick={() => setListing(item)}>数据列表</Button>
-                <Button onClick={() => window.open(s3Address(item))}>打开 NAS</Button>
+                <Button
+                  onClick={() => {
+                    const address = s3Address(item)
+                    if (!isHttpUrl(address)) {
+                      message.error("无效的 NAS 地址")
+                      return
+                    }
+                    window.open(address, "_blank", "noopener,noreferrer")
+                  }}
+                >
+                  打开 NAS
+                </Button>
               </Space>
             </Card>
           ))}
@@ -255,7 +284,7 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
         onCancel={() => setDraft(null)}
         onOk={() => void saveDraft()}
         open={draft !== null}
-        title={draft !== null && draft.savedPassword.length > 0 ? "编辑 NAS" : "新增 NAS"}
+        title={draft !== null && draft.hasPassword ? "编辑 NAS" : "新增 NAS"}
       >
         {draft === null ? null : (
           <Space direction="vertical" style={{ width: "100%" }}>
@@ -280,7 +309,7 @@ export const NasCards = ({ canDelete, canWrite }: NasCardsProps): ReactNode => {
             <Input.Password
               aria-label="密码"
               onChange={(event) => setDraft({ ...draft, password: event.target.value })}
-              placeholder={draft.savedPassword.length > 0 ? "留空表示不改" : "密码"}
+              placeholder={draft.hasPassword ? "留空表示不改" : "密码"}
               value={draft.password}
             />
             <Input

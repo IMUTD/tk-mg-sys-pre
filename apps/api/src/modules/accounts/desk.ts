@@ -375,10 +375,16 @@ export const createAccountDesk = (client: Sql): AccountDesk => ({
       const accountIds = accounts.map((row) => row.id)
       if (accountIds.length === 0) throw new AccountDeskError("invalid_transfer")
       await assertTransferIdle(transaction, transfer.groupId, accountIds)
+      const crossGroup = transfer.groupId !== groupId
       try {
         await transaction`
           update operation_account
           set group_id = ${groupId},
+              device_id = case when ${crossGroup} then null else device_id end,
+              device_instance_id = case when ${crossGroup} then null else device_instance_id end,
+              backup_device_id = case when ${crossGroup} then null else backup_device_id end,
+              proxy_id = case when ${crossGroup} then null else proxy_id end,
+              online = case when ${crossGroup} then false else online end,
               encrypted_transfer_key = '',
               transfer_key_hash = null,
               updated_at = now()

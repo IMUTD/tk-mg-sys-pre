@@ -135,6 +135,8 @@ export const statusLabel = (status: ResourceStatus): string =>
 
 export const resultLabel = (result: ResourceResult): string => (result === "0" ? "未知" : "成功")
 
+const SECRET_DATA_KEYS = new Set(["emailPassword", "msToken", "password", "pop3Password", "twoFA"])
+
 export const formatParsedDataValue = (value: string): string => value
 
 export const truncateParsedDataValue = (value: string, limit = 24): string =>
@@ -151,7 +153,10 @@ export const parseDataKeysWithValues = (
 
 export const getParsedDataSummary = (
   data: Record<string, string>,
-): readonly ParsedDataSummaryItem[] => parseDataKeysWithValues(data).slice(0, 3)
+): readonly ParsedDataSummaryItem[] =>
+  parseDataKeysWithValues(data)
+    .map((item) => (SECRET_DATA_KEYS.has(item.key) ? { ...item, valueText: "已配置" } : item))
+    .slice(0, 3)
 
 export const parseDataFieldList = (data: Record<string, string>): ParsedDataField[] =>
   Object.keys(data).map((key) => ({ key, value: data[key] ?? "" }))
@@ -449,13 +454,21 @@ export const availableTagCounts = (resources: readonly TkRegResource[]): Availab
     .map((item) => ({ count: item.availableCount, tag: item.tag === "未分组" ? "" : item.tag }))
     .filter((item) => item.tag.length > 0)
 
+const sanitizeDataForExport = (data: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(data).map(([key, value]) => [
+      key,
+      SECRET_DATA_KEYS.has(key) && value.length > 0 ? "[已脱敏]" : value,
+    ]),
+  )
+
 export const resourcesToCsv = (resources: readonly TkRegResource[]): string => {
   const header = "id,email,data,tag,status,result,recycle,remark,createTime,assignTime"
   const rows = resources.map((resource) =>
     [
       resource.id,
       resource.email,
-      JSON.stringify(resource.data),
+      JSON.stringify(sanitizeDataForExport(resource.data)),
       resource.tag,
       resource.status,
       resource.result,

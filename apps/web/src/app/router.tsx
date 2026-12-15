@@ -258,6 +258,7 @@ const TasksPage = (): ReactNode => {
   const [searchParams] = useSearchParams()
   return session.kind === "authenticated" ? (
     <DispatchListPage
+      canDelete={pageFlags(session.user, PageKey.TaskRecords).canDelete}
       canWrite={pageFlags(session.user, PageKey.Tasks).canWrite}
       groupId={deviceGroupId(session.user.scope.groupIds, searchParams.get("groupId"))}
     />
@@ -283,6 +284,23 @@ const VideoPoolRoute = (): ReactNode => {
   const { session } = useAuth()
   return session.kind === "authenticated" ? (
     <VideoPoolPage canDelete={pageFlags(session.user, PageKey.StudioVideoPool).canDelete} />
+  ) : null
+}
+
+const VideoResourcesRoute = ({
+  page,
+  view,
+}: {
+  readonly page: PageKey
+  readonly view: "backup" | "image" | "video"
+}): ReactNode => {
+  const { session } = useAuth()
+  return session.kind === "authenticated" ? (
+    <VideoResourcesPage
+      canDelete={pageFlags(session.user, page).canDelete}
+      key={view}
+      view={view}
+    />
   ) : null
 }
 
@@ -360,15 +378,24 @@ const AuthenticatedRoutes = (): ReactNode => (
       <Route path="/studio/video-resources" element={<SharedPoolRedirect />} />
       <Route
         path="/studio/share-video"
-        element={guarded(PageKey.StudioShareVideo, <VideoResourcesPage view="video" />)}
+        element={guarded(
+          PageKey.StudioShareVideo,
+          <VideoResourcesRoute page={PageKey.StudioShareVideo} view="video" />,
+        )}
       />
       <Route
         path="/studio/backup-resources"
-        element={guarded(PageKey.StudioBackupResources, <VideoResourcesPage view="backup" />)}
+        element={guarded(
+          PageKey.StudioBackupResources,
+          <VideoResourcesRoute page={PageKey.StudioBackupResources} view="backup" />,
+        )}
       />
       <Route
         path="/studio/image-pool"
-        element={guarded(PageKey.StudioImagePool, <VideoResourcesPage view="image" />)}
+        element={guarded(
+          PageKey.StudioImagePool,
+          <VideoResourcesRoute page={PageKey.StudioImagePool} view="image" />,
+        )}
       />
       <Route
         path="/studio/registration"

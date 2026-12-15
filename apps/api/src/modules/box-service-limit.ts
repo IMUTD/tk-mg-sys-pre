@@ -2,9 +2,9 @@ import type { Sql, TransactionSql } from "postgres"
 
 type Fragment = ReturnType<Sql>
 
-// Testing phase: only these hosts are held to their paid time. "*" holds every box.
+// Empty disables expiry enforcement. Set comma-separated IPs or "*" to enforce paid time.
 const limitedHosts = (): readonly string[] | "all" => {
-  const raw = (process.env["BOX_SERVICE_LIMITED_HOSTS"] ?? "192.168.76.166").trim()
+  const raw = (process.env["BOX_SERVICE_LIMITED_HOSTS"] ?? "").trim()
   if (raw === "*") return "all"
   return raw
     .split(",")
@@ -25,6 +25,7 @@ export const serviceActive = (
 ): Fragment => {
   const hosts = limitedHosts()
   if (hosts === "all") return db`coalesce(${until} > now(), false)`
+  if (hosts.length === 0) return db`true`
   return db`(not (${host} = any(${[...hosts]}::text[])) or coalesce(${until} > now(), false))`
 }
 

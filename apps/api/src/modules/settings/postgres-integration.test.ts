@@ -55,12 +55,13 @@ describe("configuration, members, and audit PostgreSQL integration", () => {
       const client = activeDatabase.client
       await client`insert into access_group (id, name) values (${groupId}, ${"Operations"})`
       await client`
-        insert into app_user (id, email, password_hash, role, enabled)
+        insert into app_user (id, email, password_hash, role, enabled, is_platform)
         values (
           ${administratorId},
           ${"admin@example.com"},
           ${await Bun.password.hash("correct-horse-battery-staple")},
           ${"administrator"},
+          true,
           true
         )
       `

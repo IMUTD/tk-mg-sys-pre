@@ -39,13 +39,14 @@ type FaceRow = {
   readonly faceStartedAt: Date | null
   readonly lastErrorCode: string | null
   readonly status: string
+  readonly version: number
 }
 
 const lockedFace = async (tx: IdentitySql, userId: string): Promise<FaceRow | null> => {
   const rows = await tx<FaceRow[]>`
     select status, encrypted_name as "encryptedName", encrypted_number as "encryptedNumber",
       face_certify_id as "faceCertifyId", face_started_at as "faceStartedAt",
-      last_error_code as "lastErrorCode"
+      last_error_code as "lastErrorCode", version
     from admin_identity_verification where user_id=${userId} for update
   `
   return rows[0] ?? null
@@ -107,26 +108,40 @@ export const startFaceVerification = async (
     `
     if ((counts[0]?.count ?? 0) >= FACE_DAILY_LIMIT) throw new IdentityError("rate_limited", 429)
     await tx`update admin_identity_verification set face_certify_id=null, face_started_at=${now}, updated_at=${now} where user_id=${input.userId}`
-    return { name: cipher.decrypt(row.encryptedName), number: cipher.decrypt(row.encryptedNumber) }
+    return {
+      name: cipher.decrypt(row.encryptedName),
+      number: cipher.decrypt(row.encryptedNumber),
+      version: row.version,
+    }
   })
   let session: FaceSession
   try {
     session = await startFace({
-      ...prepared,
       clientType,
       metaInfo: input.metaInfo,
+      name: prepared.name,
+      number: prepared.number,
       outerOrderNo: crypto.randomUUID().replaceAll("-", ""),
       returnUrl,
     })
   } catch (error) {
-    await sql`update admin_identity_verification set face_started_at=null, updated_at=${now} where user_id=${input.userId} and status='pending_face' and face_certify_id is null and face_started_at=${now}`
+    await sql`update admin_identity_verification set face_started_at=null, updated_at=${now} where user_id=${input.userId} and status='pending_face' and version=${prepared.version} and face_certify_id is null and face_started_at=${now}`
     if (error instanceof IdentityError) throw error
     if (error instanceof Error) throw new IdentityError("identity_provider_unavailable", 503)
     throw error
   }
   await sql.begin(async (tx) => {
+    const actor = await actorById(tx, input.userId, true)
+    requireSelf(actor)
     const row = await lockedFace(tx, input.userId)
-    if (row?.status !== "pending_face") throw new IdentityError("stale_version", 409)
+    if (
+      row?.status !== "pending_face" ||
+      row.version !== prepared.version ||
+      row.faceCertifyId !== null ||
+      row.faceStartedAt?.getTime() !== now.getTime()
+    ) {
+      throw new IdentityError("stale_version", 409)
+    }
     await tx`update admin_identity_verification set face_certify_id=${session.certifyId}, face_started_at=${now}, last_error_code=null, updated_at=${now} where user_id=${input.userId}`
     await writeAudit(tx, input.userId, input.userId, "identity.face_init", "success", {
       certifyId: session.certifyId,
@@ -147,7 +162,8 @@ export const completeFaceVerification = async (
   const describeFace = provider.describeFace
   if (!describeFace) throw new IdentityError("identity_provider_unavailable", 503)
   const current = await sql.begin(async (tx) => {
-    await actorById(tx, userId, true)
+    const actor = await actorById(tx, userId, true)
+    requireSelf(actor)
     return lockedFace(tx, userId)
   })
   if (current?.status === "verified") return read()
@@ -162,8 +178,15 @@ export const completeFaceVerification = async (
   }
   const outcome = await describeFace(current.faceCertifyId)
   await sql.begin(async (tx) => {
+    const actor = await actorById(tx, userId, true)
+    requireSelf(actor)
     const row = await lockedFace(tx, userId)
-    if (row?.status !== "pending_face" || row.faceCertifyId !== current.faceCertifyId) return
+    if (
+      row?.status !== "pending_face" ||
+      row.version !== current.version ||
+      row.faceCertifyId !== current.faceCertifyId
+    )
+      return
     // 电脑端每 3 秒轮询一次：同一个错误已经记过就不再重复写库和审计。
     if (outcome.status === "error" && row.lastErrorCode === outcome.errorCode) return
     if (outcome.status === "passed") {

@@ -755,22 +755,11 @@ export const AccountsListPage = ({
           item.recordProxyId === undefined ? null : (proxyNumber.get(item.recordProxyId) ?? null),
         transferKey: item.recordId === undefined ? "" : (transferCode.get(item.recordId) ?? ""),
       }))
-      const ids = desk.flatMap((item) => (item.recordId === undefined ? [] : [item.recordId]))
-      const credentials = []
-      for (let offset = 0; offset < ids.length && !stop; offset += 500) {
-        credentials.push(...(await api.credentials(groupId, ids.slice(offset, offset + 500))))
-      }
-      const byId = new Map(credentials.map((item) => [item.id, item]))
       if (stop) return
       setDevices(nextDevices)
       setProxies(nextProxies)
       setInstanceIds(nextInstances)
-      setAccounts(
-        desk.map((item) => {
-          const credential = item.recordId === undefined ? undefined : byId.get(item.recordId)
-          return credential === undefined ? item : applyCredential(item, credential)
-        }),
-      )
+      setAccounts(desk)
     }
     void load().catch(() => {
       if (!stop) message.error("账号加载失败")
@@ -977,11 +966,40 @@ export const AccountsListPage = ({
     })
   }
 
+  const fetchAccountWithCredential = async (record: MytAccount): Promise<MytAccount> => {
+    if (groupId.length === 0 || record.recordId === undefined) return record
+    try {
+      const [credential] = await createAccountsApi().credentials(groupId, [record.recordId])
+      return credential === undefined ? record : applyCredential(record, credential)
+    } catch {
+      message.error("凭据加载失败")
+      return record
+    }
+  }
+
+  const openEditAccount = (record: MytAccount): void => {
+    void fetchAccountWithCredential(record).then((resolved) => setEditRecord(resolved))
+  }
+
   const openEditSelected = (): void => {
     if (selected.length !== 1) return
     const record = selected[0]
     if (record === undefined) return
-    setEditRecord(record)
+    openEditAccount(record)
+  }
+
+  const copyCredentialField = (account: MytAccount, field: "password" | "totp"): void => {
+    const existing = account[field]
+    if (existing.length > 0) {
+      copyValue(existing)
+      return
+    }
+    const configured = field === "password" ? account.hasPassword : account.hasTotp
+    if (configured !== true) return
+    void fetchAccountWithCredential(account).then((resolved) => {
+      const secret = resolved[field]
+      if (secret.length > 0) copyValue(secret)
+    })
   }
 
   const copyValue = (value: string): void => {
@@ -1580,16 +1598,11 @@ export const AccountsListPage = ({
                   undefined ? null : (
                     <div>{account.extra.task_param_copy.parsed_reg_resource["email"]}</div>
                   )}
-                  <Tag
-                    onClick={() => {
-                      if (account.password.length === 0) return
-                      copyValue(account.password)
-                    }}
-                  >
-                    {account.password.length > 0 ? "复制密码" : "无密码"}
+                  <Tag onClick={() => copyCredentialField(account, "password")}>
+                    {(account.hasPassword ?? account.password.length > 0) ? "复制密码" : "无密码"}
                   </Tag>
-                  {account.totp.length === 0 ? null : (
-                    <Tag title="已开启2FA保护" onClick={() => copyValue(account.totp)}>
+                  {!(account.hasTotp ?? account.totp.length > 0) ? null : (
+                    <Tag title="已开启2FA保护" onClick={() => copyCredentialField(account, "totp")}>
                       2FA
                     </Tag>
                   )}
@@ -1765,7 +1778,7 @@ export const AccountsListPage = ({
                       </Button>
                       <Button
                         icon={<EditOutlined aria-hidden />}
-                        onClick={() => setEditRecord(account)}
+                        onClick={() => openEditAccount(account)}
                         size="small"
                         type="link"
                       >
@@ -1911,6 +1924,7 @@ export const AccountsListPage = ({
       {statisticsOpen ? (
         <AccountStatisticsDialog
           accountInfoCount={accountInfoCount}
+          canDelete={allowDelete}
           canWrite={canWrite}
           onBatchCheck={openCheck}
           onCancel={() => setStatisticsOpen(false)}

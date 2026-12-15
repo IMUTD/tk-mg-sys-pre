@@ -89,7 +89,7 @@ const accountService: AccountService = {
   start: async () => false,
 }
 
-const createAuthenticatedApp = (canViewAccounts = true) => {
+const createAuthenticatedApp = (canViewAccounts = true, canDeleteAccounts = true) => {
   const auditRepository = createInMemoryAuditRepository()
   const authService = createAuthService(
     createInMemoryAuthRepository([
@@ -99,7 +99,7 @@ const createAuthenticatedApp = (canViewAccounts = true) => {
         id: actorId,
         pages: defaultPagesForRole(Role.Operator).map((page) =>
           page.key === PageKey.Accounts
-            ? { ...page, canDelete: false, canView: canViewAccounts }
+            ? { ...page, canDelete: canDeleteAccounts, canView: canViewAccounts }
             : page,
         ),
         password: "correct-horse-battery-staple",
@@ -174,5 +174,41 @@ describe("account routes", () => {
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toEqual({ affected: 1 })
     expect(recycled).toEqual([account.id])
+  })
+
+  it("denies recycle and destructive statistics actions when canDelete is false", async () => {
+    const app = createAuthenticatedApp(true, false)
+    const cookie = await login(app)
+    const headers = { "Content-Type": "application/json", Cookie: cookie }
+
+    const recycleRes = await app.request(`/api/groups/${groupId}/operations/accounts/recycle`, {
+      body: JSON.stringify({ ids: [account.id] }),
+      headers,
+      method: "POST",
+    })
+    expect(recycleRes.status).toBe(403)
+    await expect(recycleRes.json()).resolves.toEqual({ error: "permission_denied" })
+
+    const deleteByTagRes = await app.request(
+      `/api/groups/${groupId}/operations/accounts/statistics/delete`,
+      {
+        body: JSON.stringify({ tag: "group-a" }),
+        headers,
+        method: "POST",
+      },
+    )
+    expect(deleteByTagRes.status).toBe(403)
+    await expect(deleteByTagRes.json()).resolves.toEqual({ error: "permission_denied" })
+
+    const resetBannedRes = await app.request(
+      `/api/groups/${groupId}/operations/accounts/statistics/reset-banned`,
+      {
+        body: JSON.stringify({ tag: "group-a" }),
+        headers,
+        method: "POST",
+      },
+    )
+    expect(resetBannedRes.status).toBe(403)
+    await expect(resetBannedRes.json()).resolves.toEqual({ error: "permission_denied" })
   })
 })

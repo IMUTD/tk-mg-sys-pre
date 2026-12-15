@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { type GroupId, GroupIdSchema, Role, RoleSchema, type UserId } from "../../lib/authorization"
-import { mergePageAccess, type PAGE_CATALOG, type PageAccess } from "../../lib/pages"
+import { mergePageAccess, type PAGE_CATALOG, type PageAccess, PageKey } from "../../lib/pages"
 import type { AuditEventInput, AuditRepository } from "../audit/service"
 import { writeAuditEvent } from "../audit/service"
 import { pickMemberDisplayName } from "./display-names"
@@ -45,6 +45,31 @@ const assertNotInitToolAccount = async (
 ): Promise<void> => {
   if ((await repository.accountOrigin(memberId)) === "init-tool") {
     throw new MemberConflictError("init_tool_account")
+  }
+}
+
+const assertCanMutateTarget = (actor: Member | null, existing: Member): void => {
+  if (existing.isCustomer === true || existing.isPlatform === true) {
+    throw new MemberConflictError("cannot_modify_privileged_account")
+  }
+  if (actor !== null && actor.isPlatform !== true && existing.role === Role.Administrator) {
+    throw new MemberConflictError("cannot_modify_privileged_account")
+  }
+}
+
+const assertWithinActorPages = (
+  actorPages: readonly PageAccess[],
+  requested: readonly PageAccess[],
+): void => {
+  const byKey = new Map(actorPages.map((page) => [page.key, page]))
+  for (const page of requested) {
+    const allowed = byKey.get(page.key)
+    if (
+      (page.canView && (page.key === PageKey.Members || allowed?.canView !== true)) ||
+      (page.canDelete && (page.key === PageKey.Members || allowed?.canDelete !== true))
+    ) {
+      throw new MemberConflictError("permission_escalation_forbidden")
+    }
   }
 }
 
@@ -182,7 +207,8 @@ export const createMemberService = (dependencies: Dependencies): MemberService =
       // 平台方、客户方和一级用户（盒子管理员）可以建成员；建出来的是二级用户，二级不能再建下级。
       if (actor.role !== Role.Administrator)
         throw new MemberConflictError("secondary_cannot_create")
-      if (actor.groupIds.length === 0) throw new MemberConflictError("invalid_group_ids")
+      if (actor.isPlatform !== true && actor.groupIds.length === 0)
+        throw new MemberConflictError("invalid_group_ids")
       if (actor.isCustomer === true) {
         // 客户方名下有多个盒子管理员，要指定放进哪一个的分组；新成员挂在那个盒子管理员名下。
         const [groupId] = requestedGroups
@@ -202,7 +228,7 @@ export const createMemberService = (dependencies: Dependencies): MemberService =
             member.groupIds.includes(groupId),
         )
         parentUserId = owner?.id ?? actor.id
-      } else {
+      } else if (actor.isPlatform !== true) {
         groupIds = actor.groupIds
       }
     }
@@ -278,6 +304,7 @@ export const createMemberService = (dependencies: Dependencies): MemberService =
         const existing = await workflow.get(memberId)
         if (existing === null) return "not_found"
         const actor = await workflow.get(MemberIdSchema.parse(actorId))
+        assertCanMutateTarget(actor, existing)
         if (
           actor !== null &&
           actor.role !== Role.Administrator &&
@@ -300,6 +327,7 @@ export const createMemberService = (dependencies: Dependencies): MemberService =
     const existing = await dependencies.repository.get(memberId)
     if (existing === null) return "not_found"
     const actor = await dependencies.repository.get(MemberIdSchema.parse(actorId))
+    assertCanMutateTarget(actor, existing)
     if (
       actor !== null &&
       actor.role !== Role.Administrator &&
@@ -330,15 +358,34 @@ export const createMemberService = (dependencies: Dependencies): MemberService =
   suggestDisplayName: async (exclude = []) =>
     pickMemberDisplayName([...(await dependencies.repository.listDisplayNames()), ...exclude]),
   replaceMemberPermissions: async (actorId, memberId, input) => {
+    if ((actorId as string) === (memberId as string))
+      throw new MemberConflictError("cannot_modify_self")
     await assertNotInitToolAccount(dependencies.repository, memberId)
+    const actorRecord = await dependencies.repository.get(MemberIdSchema.parse(actorId))
+    const actorPages =
+      actorRecord !== null && actorRecord.role !== Role.Administrator
+        ? await dependencies.pagePermissions.listForUser(actorRecord.id, actorRecord.role)
+        : null
     const transaction = dependencies.repository.transaction
     if (transaction !== undefined) {
       const member = await transaction(async (workflow) => {
         const lockedMember = await workflow.get(memberId)
         if (lockedMember === null) return null
-        if (lockedMember.role === "administrator")
+        if (
+          lockedMember.role === "administrator" ||
+          lockedMember.isCustomer === true ||
+          lockedMember.isPlatform === true
+        )
           throw new MemberConflictError("cannot_configure_administrator")
+        if (
+          actorRecord !== null &&
+          actorRecord.role !== Role.Administrator &&
+          !sharesGroup(actorRecord.groupIds, lockedMember.groupIds)
+        ) {
+          return null
+        }
         const sanitized = mergePageAccess(lockedMember.role, input.pages)
+        if (actorPages !== null) assertWithinActorPages(actorPages, sanitized)
         await workflow.replacePermissions(memberId, sanitized, true)
         for (const event of memberAuditInputs(
           "member.permissions.update",
@@ -353,9 +400,17 @@ export const createMemberService = (dependencies: Dependencies): MemberService =
     }
     const member = await dependencies.repository.get(memberId)
     if (member === null) return null
-    if (member.role === "administrator")
+    if (member.role === "administrator" || member.isCustomer === true || member.isPlatform === true)
       throw new MemberConflictError("cannot_configure_administrator")
+    if (
+      actorRecord !== null &&
+      actorRecord.role !== Role.Administrator &&
+      !sharesGroup(actorRecord.groupIds, member.groupIds)
+    ) {
+      return null
+    }
     const sanitized = mergePageAccess(member.role, input.pages)
+    if (actorPages !== null) assertWithinActorPages(actorPages, sanitized)
     const pages = await dependencies.pagePermissions.replaceForUser(
       memberId,
       member.role,
@@ -370,6 +425,8 @@ export const createMemberService = (dependencies: Dependencies): MemberService =
     return pages
   },
   update: async (actorId, memberId, input) => {
+    if ((actorId as string) === (memberId as string))
+      throw new MemberConflictError("cannot_modify_self")
     await assertNotInitToolAccount(dependencies.repository, memberId)
     const passwordHash =
       input.password === undefined ? undefined : await Bun.password.hash(input.password)
@@ -380,6 +437,7 @@ export const createMemberService = (dependencies: Dependencies): MemberService =
         const existing = await workflow.get(memberId)
         if (existing === null) return null
         const actor = await workflow.get(MemberIdSchema.parse(actorId))
+        assertCanMutateTarget(actor, existing)
         const groupIds = groupsForUpdate(actor, existing, input.groupIds, input.role)
         if (groupIds === null) return null
         await assertNotLastAdministrator(workflow.countEnabledAdministrators, existing, input)
@@ -409,6 +467,7 @@ export const createMemberService = (dependencies: Dependencies): MemberService =
     const existing = await dependencies.repository.get(memberId)
     if (existing === null) return null
     const actor = await dependencies.repository.get(MemberIdSchema.parse(actorId))
+    assertCanMutateTarget(actor, existing)
     const groupIds = groupsForUpdate(actor, existing, input.groupIds, input.role)
     if (groupIds === null) return null
     const updateInput: MemberUpdateInput = {

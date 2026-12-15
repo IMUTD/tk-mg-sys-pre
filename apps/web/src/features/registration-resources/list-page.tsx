@@ -36,6 +36,7 @@ import {
   assignPoolNotes,
   importPoolAccounts,
   loadPoolAccounts,
+  loadPoolResourceCredential,
   removePoolAccounts,
   resetPoolAccounts,
   updatePoolAccount,
@@ -708,7 +709,15 @@ export const RegistrationResourceListPage = ({
                   ))}
                   <Button
                     className="parsed-data-more"
-                    onClick={() => setDetailItems(parseDataKeysWithValues(resource.data))}
+                    onClick={() => {
+                      if (!persisted) {
+                        setDetailItems(parseDataKeysWithValues(resource.data))
+                        return
+                      }
+                      void loadPoolResourceCredential(groupId, resource)
+                        .then((resolved) => setDetailItems(parseDataKeysWithValues(resolved.data)))
+                        .catch(() => setDetailItems(parseDataKeysWithValues(resource.data)))
+                    }}
                     size="small"
                     type="link"
                   >
@@ -798,7 +807,15 @@ export const RegistrationResourceListPage = ({
                     <Space>
                       <Button
                         icon={<EditOutlined aria-hidden />}
-                        onClick={() => setEditRecord(resource)}
+                        onClick={() => {
+                          if (!persisted) {
+                            setEditRecord(resource)
+                            return
+                          }
+                          void loadPoolResourceCredential(groupId, resource)
+                            .then((resolved) => setEditRecord(resolved))
+                            .catch(() => setEditRecord(resource))
+                        }}
                         size="small"
                         type="link"
                       >
@@ -834,6 +851,7 @@ export const RegistrationResourceListPage = ({
       ) : null}
       {statisticsOpen ? (
         <StatisticsDialog
+          canDelete={allowDelete}
           canWrite={canWrite}
           onCancel={() => setStatisticsOpen(false)}
           onDeleteAll={deleteAllByTags}

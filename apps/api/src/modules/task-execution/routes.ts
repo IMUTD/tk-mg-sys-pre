@@ -4,6 +4,7 @@ import { z } from "zod"
 import { GroupIdSchema, Permission, Role } from "../../lib/authorization"
 import { PageKey } from "../../lib/pages"
 import { requireGroupAccess, requirePageView, requirePermission } from "../access/service"
+import { resolveSessionPrincipal } from "../access/session-cookie"
 import type { AuditRepository } from "../audit/service"
 import { writeAuditEvent } from "../audit/service"
 import type { AuthService, SessionPrincipal } from "../auth/service"
@@ -23,15 +24,6 @@ const page = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 })
 
-const tokenFrom = (request: Request): string | null => {
-  const value = request.headers
-    .get("cookie")
-    ?.split(";")
-    .find((part) => part.trim().startsWith("tk_mg_session="))
-  const token = value?.trim().slice("tk_mg_session=".length)
-  return token === undefined || token.length === 0 ? null : token
-}
-
 const authorize = async (
   context: Context,
   auth: AuthService,
@@ -39,8 +31,7 @@ const authorize = async (
   action: string,
   write = false,
 ): Promise<Authorized | Failure> => {
-  const token = tokenFrom(context.req.raw)
-  const principal = token === null ? null : await auth.session(token)
+  const principal = await resolveSessionPrincipal(context, auth)
   if (principal === null)
     return { response: context.json({ error: "authentication_required" }, 401) }
   const rawGroupId = context.req.param("groupId")

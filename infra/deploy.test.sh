@@ -27,7 +27,7 @@ fi
 if WEB_BIND_ADDRESS='bad host' bash "$script_dir/setup-deploy-env.sh" "$test_root/bad-bind" admin@example.com 2>/dev/null; then
   echo "Setup accepted invalid WEB_BIND_ADDRESS" >&2; exit 1
 fi
-IMAGE_TAG="$tag_one" docker compose --env-file "$root/shared/.env" -f "$script_dir/compose.prod.yml" --profile bootstrap config --format json > "$test_root/compose.json"
+IMAGE_TAG="$tag_one" docker compose --env-file "$root/shared/.env" -f "$script_dir/compose.prod.yml" --profile bootstrap --profile crawler config --format json > "$test_root/compose.json"
 bun -e '
   const c = await Bun.file(process.argv[1]).json();
   const workflow = Bun.YAML.parse(await Bun.file(process.argv[2]).text());
@@ -86,7 +86,7 @@ bun -e '
   for (const job of ["build", "deploy"]) assert(!allows(job, github, needs, "true", true), `${job} permits a cancelled workflow`);
   const targets = workflow.jobs.build.strategy.matrix.target;
   if (c.services.postgres.ports?.length || c.services.redis.ports?.length) throw new Error("Database ports exposed");
-  for (const name of ["api", "worker", "web", "initialize", "postgres", "redis"]) {
+  for (const name of ["api", "worker", "web", "initialize", "postgres", "redis", "crawler"]) {
     const target = ["initialize", "worker"].includes(name) ? "api" : name;
     const expected = `ghcr.io/imutd/tk-mg-sys-${target}:${process.argv[3]}`;
     if (c.services[name].image !== expected) throw new Error(`${name} must use the release image from GHCR`);
@@ -96,15 +96,18 @@ bun -e '
   if (JSON.stringify(c.services.worker.command) !== JSON.stringify(["bun", "apps/worker/src/main.ts"])) throw new Error("Shared worker image must start the worker entry point");
   if (c.services.initialize.depends_on.api) throw new Error("Initialization waits for API readiness");
   if (c.services.api.environment.AUTH_COOKIE_SECURE !== "true") throw new Error("HTTPS cookies must be enabled by default");
+  if ((c.services.api.environment.BOX_SERVICE_LIMITED_HOSTS ?? "") !== "") throw new Error("BOX_SERVICE_LIMITED_HOSTS must default to empty");
   const nginx = await Bun.file(process.argv[6]).text();
   assert(nginx.includes("map $http_x_forwarded_proto $forwarded_proto"), "Container Nginx must preserve valid X-Forwarded-Proto from external TLS proxies");
   assert(!nginx.includes("X-Forwarded-Proto $scheme;"), "Container Nginx must not overwrite X-Forwarded-Proto with plain HTTP scheme");
   assert(!nginx.includes("Host $host;"), "Container Nginx must preserve Host including port via $http_host");
   assert(nginx.includes("client_max_body_size 3m;") && nginx.includes("client_max_body_size 6m;"), "Container Nginx must retain 3m identity/agent and 6m invoice upload limits");
+  assert(nginx.includes("location = /agent/mail-code") && nginx.includes("proxy_buffering off;") && nginx.includes("proxy_read_timeout 1860s;"), "Container Nginx must stream /agent/mail-code with 1860s read timeout");
   const edgeNginx = await Bun.file(process.argv[7]).text();
   assert(edgeNginx.includes("Strict-Transport-Security"), "Edge HTTPS Nginx template must include HSTS");
   assert(edgeNginx.includes("X-Forwarded-Proto $scheme;"), "Edge HTTPS Nginx template must overwrite X-Forwarded-Proto at the TLS boundary");
   assert(edgeNginx.includes("client_max_body_size 3m;") && edgeNginx.includes("client_max_body_size 6m;"), "Edge HTTPS Nginx template must include 3m and 6m upload limits");
+  assert(edgeNginx.includes("location = /agent/mail-code") && edgeNginx.includes("proxy_buffering off;") && edgeNginx.includes("proxy_read_timeout 1860s;"), "Edge HTTPS Nginx template must stream /agent/mail-code with 1860s read timeout");
 ' "$test_root/compose.json" "$script_dir/../.github/workflows/deploy.yml" "$tag_one" "$script_dir/../.github/workflows/ci.yml" "$test_root/workflow.sh" "$script_dir/nginx.conf" "$script_dir/nginx.edge-https.conf.example"
 
 mkdir "$test_root/bin"
@@ -174,13 +177,18 @@ export DEPLOY_TEST_LOCKED=true
 if deploy "$tag_two" > /dev/null 2>&1; then echo "Ignored deployment lock" >&2; exit 1; fi
 if deploy "$tag_two" --preloaded > /dev/null 2>&1; then echo "Preloaded deployment ignored lock" >&2; exit 1; fi
 unset DEPLOY_TEST_LOCKED
+: > "$DEPLOY_TEST_LOG"
 deploy "$tag_two" > "$test_root/second.log"
 [[ $(cat "$root/current-release") = "$tag_two" ]]
 [[ $(cat "$root/previous-release") = "$tag_one" ]]
+stop_line=$(grep -n 'stop worker web api' "$DEPLOY_TEST_LOG" | head -n 1 | cut -d: -f1)
+dump_line=$(grep -n 'pg_dump' "$DEPLOY_TEST_LOG" | head -n 1 | cut -d: -f1)
+up_db_line=$(grep -n 'up -d --pull never --wait --wait-timeout 180 postgres redis' "$DEPLOY_TEST_LOG" | head -n 1 | cut -d: -f1)
+[[ -n "$stop_line" && -n "$dump_line" && -n "$up_db_line" && "$stop_line" -lt "$dump_line" && "$dump_line" -lt "$up_db_line" ]]
 : > "$DEPLOY_TEST_LOG"
 bash "$script_dir/rollback.sh" "$root" > "$test_root/rollback.log"
 [[ $(cat "$root/current-release") = "$tag_one" ]]
-! grep -q 'initialize\|bootstrap pull' "$DEPLOY_TEST_LOG"
+! grep -q 'initialize\|bootstrap pull\| pull$' "$DEPLOY_TEST_LOG"
 ! grep -q 'down' "$DEPLOY_TEST_LOG"
 : > "$DEPLOY_TEST_LOG"
 deploy "$tag_two" --preloaded > "$test_root/preloaded.log"
@@ -188,6 +196,20 @@ deploy "$tag_two" --preloaded > "$test_root/preloaded.log"
 [[ $(grep -c '^image inspect ghcr.io/imutd/tk-mg-sys-' "$DEPLOY_TEST_LOG") -eq 4 ]]
 ! grep -q 'bootstrap pull' "$DEPLOY_TEST_LOG"
 grep -q 'run --rm --no-deps --pull never initialize' "$DEPLOY_TEST_LOG"
+# Verify rollback falls back to compose pull when local images were pruned, and old backups are pruned to 10.
+for i in $(seq -w 1 12); do
+  printf 'old-%s\n' "$i" > "$root/backups/20260101T0000${i}-old.dump"
+done
+: > "$DEPLOY_TEST_LOG"
+export DEPLOY_TEST_FAILURE=missing-image
+bash "$script_dir/rollback.sh" "$root" > "$test_root/rollback-missing.log"
+unset DEPLOY_TEST_FAILURE
+[[ $(cat "$root/current-release") = "$tag_one" ]]
+grep -q ' pull$' "$DEPLOY_TEST_LOG"
+! grep -q 'initialize' "$DEPLOY_TEST_LOG"
+[[ $(ls -1 "$root/backups"/*.dump | wc -l | tr -d ' ') -le 10 ]]
+deploy "$tag_two" --preloaded > "$test_root/restore-two.log"
+[[ $(cat "$root/current-release") = "$tag_two" ]]
 
 # Execute the workflow shell against a temporary server with mocked transports.
 cat > "$test_root/bin/ssh" <<'EOF'

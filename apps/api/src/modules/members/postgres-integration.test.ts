@@ -120,11 +120,11 @@ describe("member PostgreSQL transactions", () => {
       activeDatabase = await createMigratedTestDatabase()
       const client = activeDatabase.client
       await client`
-      insert into app_user (id, email, password_hash, role, enabled)
+      insert into app_user (id, email, password_hash, role, enabled, is_platform)
       values
-        (${firstAdministratorId}, ${"first.admin@example.com"}, ${"unused"}, ${Role.Administrator}, true),
-        (${secondAdministratorId}, ${"second.admin@example.com"}, ${"unused"}, ${Role.Administrator}, true),
-        (${auditActorId}, ${"auditor@example.com"}, ${"unused"}, ${Role.Administrator}, false)
+        (${firstAdministratorId}, ${"first.admin@example.com"}, ${"unused"}, ${Role.Administrator}, true, false),
+        (${secondAdministratorId}, ${"second.admin@example.com"}, ${"unused"}, ${Role.Administrator}, true, false),
+        (${auditActorId}, ${"auditor@example.com"}, ${"unused"}, ${Role.Administrator}, false, true)
     `
       const service = createService(activeDatabase)
       const actorId = UserIdSchema.parse(auditActorId)

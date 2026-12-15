@@ -17,6 +17,8 @@ export type MemberId = z.infer<typeof MemberIdSchema>
 export type MemberConflictCode =
   | "cannot_configure_administrator"
   | "cannot_delete_self"
+  | "cannot_modify_privileged_account"
+  | "cannot_modify_self"
   | "duplicate_email"
   | "duplicate_group_name"
   | "invalid_group_ids"
@@ -24,6 +26,7 @@ export type MemberConflictCode =
   | "member_in_use"
   | "init_tool_account"
   | "administrator_only_in_init_tool"
+  | "permission_escalation_forbidden"
   | "secondary_cannot_create"
 
 export class MemberConflictError extends Error {
@@ -276,10 +279,25 @@ const createMember = async (client: QueryClient, input: MemberCreateInput): Prom
 }
 
 const assertMutableAccount = async (client: QueryClient, memberId: MemberId): Promise<void> => {
-  const rows = await client<{ provisionedBy: string }[]>`
-    select provisioned_by as "provisionedBy" from app_user where id = ${memberId}
+  const rows = await client<
+    {
+      readonly isCustomer: boolean
+      readonly isPlatform: boolean
+      readonly provisionedBy: string
+    }[]
+  >`
+    select
+      provisioned_by as "provisionedBy",
+      is_customer as "isCustomer",
+      is_platform as "isPlatform"
+    from app_user
+    where id = ${memberId}
   `
-  if (rows[0]?.provisionedBy === "init-tool") throw new MemberConflictError("init_tool_account")
+  const row = rows[0]
+  if (row?.provisionedBy === "init-tool") throw new MemberConflictError("init_tool_account")
+  if (row?.isCustomer === true || row?.isPlatform === true) {
+    throw new MemberConflictError("cannot_modify_privileged_account")
+  }
 }
 
 const updateMember = async (

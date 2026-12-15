@@ -9,6 +9,7 @@ import { createInMemorySettingsRepository } from "./repository"
 import { createSettingsService } from "./service"
 
 const administratorId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+const tenantAdministratorId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 const operatorId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 
 const createAuthenticatedApp = () => {
@@ -21,6 +22,15 @@ const createAuthenticatedApp = () => {
         id: administratorId,
         password: "correct-horse-battery-staple",
         permissions: [Permission.ConfigurationWrite],
+        role: Role.Administrator,
+      },
+      {
+        email: "tenant-admin@example.com",
+        groupIds: ["11111111-1111-4111-8111-111111111111"],
+        id: tenantAdministratorId,
+        password: "correct-horse-battery-staple",
+        permissions: [Permission.ConfigurationWrite],
+        restrictGroups: true,
         role: Role.Administrator,
       },
       {
@@ -91,6 +101,41 @@ describe("configuration routes", () => {
       expect.objectContaining({
         action: "settings.read",
         actorId: operatorId,
+        outcome: "denied",
+      }),
+    )
+  })
+
+  it("forbids non-platform tenant administrators from reading or updating system settings", async () => {
+    const { app, auditRepository } = createAuthenticatedApp()
+    const cookie = await login(app, "tenant-admin@example.com")
+
+    const readRes = await app.request("/api/settings/system", { headers: { Cookie: cookie } })
+    expect(readRes.status).toBe(403)
+    await expect(readRes.json()).resolves.toEqual({ error: "permission_denied" })
+
+    const writeRes = await app.request("/api/settings/system", {
+      body: JSON.stringify({
+        systemName: "篡改名称",
+        taskPolicy: { maxAttempts: 1, retryDelaySeconds: 10 },
+      }),
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      method: "PATCH",
+    })
+    expect(writeRes.status).toBe(403)
+    await expect(writeRes.json()).resolves.toEqual({ error: "permission_denied" })
+
+    expect(auditRepository.all()).toContainEqual(
+      expect.objectContaining({
+        action: "settings.read",
+        actorId: tenantAdministratorId,
+        outcome: "denied",
+      }),
+    )
+    expect(auditRepository.all()).toContainEqual(
+      expect.objectContaining({
+        action: "settings.update",
+        actorId: tenantAdministratorId,
         outcome: "denied",
       }),
     )

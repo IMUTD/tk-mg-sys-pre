@@ -170,12 +170,17 @@ const redactLog = (error: unknown): string => {
     .slice(0, 180)
 }
 
-const outlookClient = async (email: string, accessToken: string): Promise<ImapFlow> => {
+const outlookClient = async (
+  email: string,
+  accessToken: string,
+  signal: AbortSignal,
+): Promise<ImapFlow> => {
   const resolver = new Resolver()
   resolver.setServers(["223.5.5.5", "119.29.29.29"])
   let address = ""
   let last: unknown
   for (let attempt = 0; attempt < 4 && address.length === 0; attempt += 1) {
+    if (signal.aborted) throw new MailFailure(phrases.timeout)
     try {
       const found = await resolver.resolve4(outlookHost)
       address = found.find((item) => item.length > 0) ?? ""
@@ -190,13 +195,15 @@ const outlookClient = async (email: string, accessToken: string): Promise<ImapFl
         last = error
       }
     }
-    if (address.length === 0) await sleep(300)
+    if (address.length === 0) await sleep(300, undefined, { signal }).catch(() => undefined)
   }
+  if (signal.aborted) throw new MailFailure(phrases.timeout)
   if (address.length === 0) {
     console.error("mail code dns", redactLog(last))
     throw new MailFailure(phrases.folder)
   }
   for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (signal.aborted) throw new MailFailure(phrases.timeout)
     const client = new ImapFlow({
       auth: { accessToken, user: email },
       connectionTimeout: 20_000,
@@ -208,19 +215,32 @@ const outlookClient = async (email: string, accessToken: string): Promise<ImapFl
       servername: outlookHost,
       socketTimeout: 20_000,
     })
+    const onAbort = () => client.close()
+    signal.addEventListener("abort", onAbort, { once: true })
     try {
       await client.connect()
+      signal.removeEventListener("abort", onAbort)
+      if (signal.aborted) {
+        client.close()
+        throw new MailFailure(phrases.timeout)
+      }
       return client
     } catch (error) {
+      signal.removeEventListener("abort", onAbort)
       last = error
       client.close()
+      if (signal.aborted) throw new MailFailure(phrases.timeout)
     }
   }
   console.error("mail code imap", redactLog(last))
   throw new MailFailure(phrases.folder)
 }
 
-const exchangeToken = async (clientId: string, refreshToken: string): Promise<string> => {
+const exchangeToken = async (
+  clientId: string,
+  refreshToken: string,
+  requestSignal: AbortSignal,
+): Promise<string> => {
   let response: Response
   try {
     response = await fetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
@@ -232,9 +252,10 @@ const exchangeToken = async (clientId: string, refreshToken: string): Promise<st
       }),
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.any([AbortSignal.timeout(20_000), requestSignal]),
     })
   } catch {
+    if (requestSignal.aborted) throw new MailFailure(phrases.timeout)
     throw new MailFailure(phrases.token)
   }
   if (!response.ok) throw new MailFailure(phrases.token)
@@ -250,9 +271,10 @@ const pollCode = async (
   clock: MailClock,
   cutoff: number,
   onRound: (text: string) => Promise<void>,
+  requestSignal: AbortSignal,
 ): Promise<string> => {
-  const client = await outlookClient(email, accessToken)
-  const deadline = AbortSignal.timeout(clock.timeout * 1000)
+  const deadline = AbortSignal.any([AbortSignal.timeout(clock.timeout * 1000), requestSignal])
+  const client = await outlookClient(email, accessToken, deadline)
   const close = () => {
     client.close()
   }
@@ -444,8 +466,22 @@ const loadMailLogin = async (
   const rows = await sql<{ accountId: string | null; createdAt: Date; groupId: string }[]>`
     select t.group_id::text as "groupId", t.account_id::text as "accountId", t.created_at as "createdAt"
     from execution_task t
-    join device_agent a on a.device_id = t.device_id
-    where t.id = ${taskId}::uuid and a.token_hash = ${hashToken(token)}
+    join device d on d.id = t.device_id
+    join device_agent a on a.device_id = d.id
+    where t.id = ${taskId}::uuid
+      and a.token_hash = ${hashToken(token)}
+      and d.enabled = true
+      and not d.assignment_pending
+      and t.group_id = d.group_id
+      and t.status in ('dispatching', 'running')
+      and exists (
+        select 1 from execution_task_step s
+        where s.task_id = t.id and s.kind = 'FetchMailCode' and s.status in ('claimed', 'running')
+      )
+      and exists (
+        select 1 from execution_task_run r
+        where r.task_id = t.id and r.status in ('claimed', 'running') and r.claim_expires_at > now()
+      )
   `
   const task = rows[0]
   if (task === undefined) return { error: phrases.invalid }
@@ -545,9 +581,21 @@ export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | und
         t.dispatch_item_id::text as "dispatchItemId", t.stage_position as "stagePosition",
         t.repeat_index as "repeatIndex", s.kind, s.sequence
       from execution_task t
+      join device d on d.id = t.device_id
       join execution_task_step s on s.task_id = t.id and s.id = ${stepId}::uuid
-      join device_agent a on a.device_id = t.device_id
-      where t.id = ${taskId}::uuid and a.token_hash = ${hashToken(token)} and s.kind = 'FetchMailCode'
+      join device_agent a on a.device_id = d.id
+      where t.id = ${taskId}::uuid
+        and a.token_hash = ${hashToken(token)}
+        and d.enabled = true
+        and not d.assignment_pending
+        and t.group_id = d.group_id
+        and t.status in ('dispatching', 'running')
+        and s.kind = 'FetchMailCode'
+        and s.status in ('claimed', 'running')
+        and exists (
+          select 1 from execution_task_run r
+          where r.task_id = t.id and r.status in ('claimed', 'running') and r.claim_expires_at > now()
+        )
     `
     const task = rows[0]
     if (task === undefined) return context.json({ error: phrases.invalid }, 404)
@@ -555,8 +603,19 @@ export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | und
     context.header("content-type", "application/x-ndjson; charset=utf-8")
     context.header("x-accel-buffering", "no")
     return stream(context, async (out) => {
+      const requestAbort = new AbortController()
+      const abortRequest = () => {
+        if (!requestAbort.signal.aborted) requestAbort.abort()
+      }
+      context.req.raw.signal.addEventListener("abort", abortRequest, { once: true })
+      out.onAbort(abortRequest)
       const write = async (event: MailEvent) => {
-        await out.write(`${JSON.stringify(event)}\n`)
+        if (requestAbort.signal.aborted) return
+        try {
+          await out.write(`${JSON.stringify(event)}\n`)
+        } catch {
+          abortRequest()
+        }
       }
       const fail = async (phrase: Phrase, rowId: string | null) => {
         if (rowId !== null) {
@@ -685,16 +744,29 @@ export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | und
         return
       }
       const { clientId, email, refreshToken } = resolved
+      // 每 20 秒发一次心跳日志帧，防止 Nginx/Bun 60s 空闲超时断开长轮询流。
+      const keepalive = setInterval(() => {
+        if (!requestAbort.signal.aborted) {
+          void write({ event: "log", text: "等待验证码中..." })
+        }
+      }, 20_000)
       try {
         await write({
           event: "log",
           text: `获取验证码开始，邮箱 ${maskEmail(email)}，等待 ${clock.timeout} 秒，间隔 ${clock.interval} 秒，邮件夹 ${clock.folder}`,
         })
         const cutoff = Math.floor(task.createdAt.getTime() / 1000) * 1000 - clock.lookback * 1000
-        const access = await exchangeToken(clientId, refreshToken)
-        const code = await pollCode(email, access, clock, cutoff, async (text) => {
-          await write({ event: "log", text })
-        })
+        const access = await exchangeToken(clientId, refreshToken, requestAbort.signal)
+        const code = await pollCode(
+          email,
+          access,
+          clock,
+          cutoff,
+          async (text) => {
+            await write({ event: "log", text })
+          },
+          requestAbort.signal,
+        )
         await sql`
           update mail_code_fetch
           set status = 'succeeded', code = ${code}, finished_at = now()
@@ -706,6 +778,9 @@ export const registerMailCode = (app: Hono, sql: Sql, cipher: SecretCipher | und
         if (!(error instanceof MailFailure))
           console.error("mail code failed", error instanceof Error ? error.name : "unknown")
         await fail(phrase, rowId)
+      } finally {
+        clearInterval(keepalive)
+        context.req.raw.signal.removeEventListener("abort", abortRequest)
       }
     })
   })

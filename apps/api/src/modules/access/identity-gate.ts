@@ -1,7 +1,7 @@
 import type { Hono } from "hono"
-import { getCookie } from "hono/cookie"
 import { IdentityAccessUnavailableError } from "../auth/identity-session"
 import type { AuthService } from "../auth/service"
+import { cacheRequestPrincipal, readSessionCookie } from "./session-cookie"
 
 const exemptions = new Set([
   "POST /api/auth/login",
@@ -21,13 +21,14 @@ export const registerIdentityGate = (app: Hono, auth: AuthService): void => {
     const { method, path } = context.req
     if (exemptions.has(`${method} ${path}`) || (method === "GET" && attemptPath.test(path)))
       return next()
-    const token = getCookie(context, "tk_mg_session")
-    if (token === undefined) return context.json({ error: "authentication_required" }, 401)
+    const token = readSessionCookie(context.req.raw)
+    if (token === null) return context.json({ error: "authentication_required" }, 401)
     try {
       const principal = await auth.session(token)
       if (principal === null) return context.json({ error: "authentication_required" }, 401)
       if (principal.identity?.canAccessBusiness === false)
         return context.json({ error: "identity_verification_required" }, 403)
+      cacheRequestPrincipal(context, principal)
     } catch (error) {
       if (error instanceof IdentityAccessUnavailableError)
         return context.json({ error: "identity_access_unavailable" }, 503)

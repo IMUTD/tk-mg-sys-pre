@@ -96,17 +96,23 @@ export const loadPoolAccounts = async (groupId: string): Promise<TkRegResource[]
     records.push(...result.items)
     if (result.items.length === 0 || page * result.pageSize >= result.total) break
   }
-  const credentials: AccountCredential[] = []
-  for (let offset = 0; offset < records.length; offset += 500) {
-    credentials.push(
-      ...(await api.credentials(
-        groupId,
-        records.slice(offset, offset + 500).map((item) => item.id),
-      )),
-    )
-  }
-  const byId = new Map(credentials.map((item) => [item.id, item]))
-  return records.map((item, index) => toPoolResource(item, byId.get(item.id), index))
+  return records.map((item, index) => toPoolResource(item, undefined, index))
+}
+
+export const loadPoolResourceCredential = async (
+  groupId: string,
+  resource: TkRegResource,
+): Promise<TkRegResource> => {
+  if (groupId.length === 0 || resource.recordId === undefined) return resource
+  const [credential] = await createAccountsApi().credentials(groupId, [resource.recordId])
+  if (credential === undefined) return resource
+  const data = { ...resource.data }
+  if (credential.password.length > 0) data["password"] = credential.password
+  if (credential.totp.length > 0) data["twoFA"] = credential.totp
+  if (credential.emailPassword.length > 0) data["emailPassword"] = credential.emailPassword
+  if (credential.msToken.length > 0) data["msToken"] = credential.msToken
+  if (credential.pop3Password.length > 0) data["pop3Password"] = credential.pop3Password
+  return { ...resource, data }
 }
 
 const rememberLabel = (kind: "group" | "remark", name: string): void => {

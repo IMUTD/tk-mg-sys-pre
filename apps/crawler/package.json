@@ -6,6 +6,7 @@
     "start": "bun src/main.ts",
     "install-browser": "playwright install chromium --no-shell",
     "test": "bun test",
+    "test:postgres": "bun -e \"const url=Bun.env.TEST_DATABASE_URL; if (!url) { console.error('TEST_DATABASE_URL is required and must target tk_mg_test_*'); process.exit(1) } if (!new URL(url).pathname.slice(1).startsWith('tk_mg_test_')) { console.error('TEST_DATABASE_URL must target tk_mg_test_*'); process.exit(1) }\" && bun test --timeout 120000 --max-concurrency 1 src/queue.postgres.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

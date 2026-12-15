@@ -1,9 +1,24 @@
 const HIDDEN_SOURCES = new Set([
+  "account.backup_key",
+  "account.ms_client_id",
+  "account.ms_token",
+  "account.secret",
   "proxy.password",
   "proxy.username",
   "proxy.link",
   "proxy.safe",
   "proxy.tun",
+])
+
+const HIDDEN_KEYS = new Set([
+  "msToken",
+  "ms_token",
+  "password",
+  "refreshToken",
+  "refresh_token",
+  "s5Password",
+  "secret",
+  "token",
 ])
 
 const DONE = new Set(["succeeded", "failed", "cancelled"])
@@ -126,8 +141,9 @@ export const publicParameters = (
   }
   const result: Record<string, string> = {}
   for (const [key, value] of Object.entries(parameters)) {
-    if (hidden.has(key) || HIDDEN_SOURCES.has(key)) continue
-    if (value.toLowerCase().includes("vless://")) continue
+    if (hidden.has(key) || HIDDEN_SOURCES.has(key) || HIDDEN_KEYS.has(key)) continue
+    const lower = value.toLowerCase()
+    if (lower.includes("vless://") || lower.includes("vmess://")) continue
     result[key] = value
   }
   return result

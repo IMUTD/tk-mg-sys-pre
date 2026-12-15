@@ -174,10 +174,14 @@ type NasChoice = {
 }
 
 type VideoResourcesPageProps = {
+  readonly canDelete?: boolean
   readonly view?: "backup" | "image" | "pool" | "video"
 }
 
-export const VideoResourcesPage = ({ view = "pool" }: VideoResourcesPageProps): ReactNode => {
+export const VideoResourcesPage = ({
+  canDelete = false,
+  view = "pool",
+}: VideoResourcesPageProps): ReactNode => {
   const { message, modal } = App.useApp()
   const [params, setParams] = useSearchParams()
   const requested = params.get("tab")
@@ -226,7 +230,7 @@ export const VideoResourcesPage = ({ view = "pool" }: VideoResourcesPageProps): 
   const nasBucket =
     category === "image" ? "pictures" : category === "video" ? "videos" : backup ? "backup" : ""
   const canMoveNas = category === "image" || category === "video" || backup
-  const canDeleteNas = canMoveNas
+  const canDeleteNas = canMoveNas && canDelete
   useEffect(() => {
     if (nasBucket.length === 0) return
     let cancelled = false

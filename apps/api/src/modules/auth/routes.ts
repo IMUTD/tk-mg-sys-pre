@@ -1,7 +1,8 @@
 import type { Hono } from "hono"
-import { getCookie, setCookie } from "hono/cookie"
+import { setCookie } from "hono/cookie"
 import { z } from "zod"
 
+import { readSessionCookie, SessionCookieName } from "../access/session-cookie"
 import type { AuthService } from "./service"
 
 const LoginRequestSchema = z.object({
@@ -10,8 +11,6 @@ const LoginRequestSchema = z.object({
 })
 
 type LoginRequest = z.infer<typeof LoginRequestSchema>
-
-const SessionCookieName = "tk_mg_session"
 
 const authenticationRequired = { error: "authentication_required" } as const
 
@@ -55,8 +54,8 @@ export const registerAuthRoutes = (
   })
 
   app.post("/api/auth/logout", async (context) => {
-    const sessionToken = getCookie(context, SessionCookieName)
-    if (sessionToken !== undefined) {
+    const sessionToken = readSessionCookie(context.req.raw)
+    if (sessionToken !== null) {
       await authService.logout(sessionToken)
     }
     setCookie(context, SessionCookieName, "", {
@@ -70,8 +69,8 @@ export const registerAuthRoutes = (
   })
 
   app.get("/api/auth/session", async (context) => {
-    const sessionToken = getCookie(context, SessionCookieName)
-    if (sessionToken === undefined) {
+    const sessionToken = readSessionCookie(context.req.raw)
+    if (sessionToken === null) {
       return context.json(authenticationRequired, 401)
     }
 

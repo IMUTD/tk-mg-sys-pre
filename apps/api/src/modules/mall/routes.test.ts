@@ -824,4 +824,20 @@ describe("invoice, refund and payment routes", () => {
       ).status,
     ).toBe(404)
   })
+
+  it("rejects client idempotency keys containing ':' to prevent synthetic refund key collisions", async () => {
+    const { calls, send } = setup()
+    const adjustRes = await send("/api/merchant/wallet-adjustments", "platform", {
+      ...adjustBody,
+      idempotencyKey: `refund:${orderId}`,
+    })
+    expect(adjustRes.status).toBe(400)
+
+    const orderRes = await send(`/api/groups/${ownGroup}/mall/orders`, "buyer", {
+      ...purchaseBody,
+      idempotencyKey: `refund:${orderId}`,
+    })
+    expect(orderRes.status).toBe(400)
+    expect(calls).toEqual([])
+  })
 })

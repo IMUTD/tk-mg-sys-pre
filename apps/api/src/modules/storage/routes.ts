@@ -3,6 +3,7 @@ import type { Context, Hono } from "hono"
 import { canViewPage } from "../../lib/authorization"
 import { PageKey } from "../../lib/pages"
 import { authorizePageViewRequest, hasPageAuthorizationFailure } from "../access/page-authorization"
+import { resolveSessionPrincipal } from "../access/session-cookie"
 import type { AuditRepository } from "../audit/service"
 import { writeAuditEvent } from "../audit/service"
 import type { AuthService, SessionPrincipal } from "../auth/service"
@@ -13,23 +14,12 @@ import {
   type StorageService,
 } from "./service"
 
-const tokenFrom = (request: Request): string | null => {
-  const token = request.headers
-    .get("cookie")
-    ?.split(";")
-    .find((part) => part.trim().startsWith("tk_mg_session="))
-    ?.trim()
-    .slice(14)
-  return token === undefined || token.length === 0 ? null : token
-}
-
 const authorizeStorageStatus = async (
   context: Context,
   authService: AuthService,
   auditRepository: AuditRepository,
 ): Promise<SessionPrincipal | Response> => {
-  const token = tokenFrom(context.req.raw)
-  const principal = token === null ? null : await authService.session(token)
+  const principal = await resolveSessionPrincipal(context, authService)
   if (principal === null) return context.json({ error: "authentication_required" }, 401)
   if (canViewPage(principal.scope, PageKey.Storage)) return principal
   await writeAuditEvent(auditRepository, {

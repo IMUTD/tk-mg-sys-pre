@@ -723,4 +723,118 @@ describe("task chains", () => {
     },
     60000,
   )
+
+  pgTest(
+    "preserves actively claimed tasks and unreleased leases when clearing dispatch records, and enforces RBAC on task-chains and share deletes",
+    async () => {
+      const env = await setup()
+      const chainRes = await env.send("/api/behavior-chains", {
+        name: "活跃链",
+        origin: "rpa",
+        steps: [step("DumpNodeXmlEx")],
+      })
+      expect(chainRes.status).toBe(201)
+      const chainId = ((await chainRes.json()) as { id: string }).id
+      const taskChainRes = await env.send("/api/task-chains", {
+        name: "测试保护",
+        stages: [{ chainId }],
+      })
+      expect(taskChainRes.status).toBe(201)
+      const taskChainId = ((await taskChainRes.json()) as { id: string }).id
+      const dispatchRes = await env.send(`/api/groups/${env.first.groupId}/dispatches`, {
+        accounts: accountPick(env.accountId),
+        taskChainId,
+      })
+      expect(dispatchRes.status).toBe(201)
+      const dispatchId = ((await dispatchRes.json()) as { id: string }).id
+      expect(
+        (
+          await env.send(`/api/groups/${env.first.groupId}/dispatches/start`, {
+            ids: [dispatchId],
+          })
+        ).status,
+      ).toBe(200)
+
+      // Claim the first task via box agent so it becomes active (dispatching + unreleased lease)
+      const claimRes = await env.send("/agent/tasks/claim?boxId=box-one&wait=0", {}, "agent")
+      expect(claimRes.status).toBe(200)
+      const claimed = (await claimRes.json()) as { task_id: string }
+
+      // Insert a terminal completed task on the same box to confirm it IS cleared
+      await env.sql`
+        insert into execution_task (
+          group_id, requester_id, device_id, idempotency_key, fingerprint, name, executor_key, parameters, status
+        ) values (
+          ${env.first.groupId}::uuid, ${env.first.userId}::uuid, ${env.device.id}::uuid,
+          'done-one', 'done-one', 'JumpNodes', 'box-agent', '[]'::jsonb, 'succeeded'
+        )
+      `
+
+      const cleared = await env.send(`/api/groups/${env.first.groupId}/dispatch-records/clear`, {
+        deviceIds: [env.device.id],
+      })
+      expect(cleared.status).toBe(200)
+      expect(await cleared.json()).toEqual({ removed: 1 })
+
+      // Active task and its lease must still exist
+      expect(
+        await env.sql`select id from execution_task where id = ${claimed.task_id}::uuid`,
+      ).toHaveLength(1)
+      expect(
+        await env.sql`select id from execution_task_device_lease where task_id = ${claimed.task_id}::uuid and released_at is null`,
+      ).toHaveLength(1)
+
+      // Create a restricted secondary operator without Behaviors / Storage / TaskRecords delete rights
+      const secId = crypto.randomUUID()
+      const secHash = await Bun.password.hash(secret, { algorithm: "bcrypt", cost: 4 })
+      await env.sql`
+        insert into app_user (id, email, password_hash, role, enabled)
+        values (${secId}::uuid, 'limited-sec@example.test', ${secHash}, 'operator', true)
+      `
+      await env.sql`
+        insert into user_group (user_id, group_id)
+        values (${secId}::uuid, ${env.first.groupId}::uuid)
+      `
+      await env.sql`
+        insert into user_page_permission (user_id, page_key, can_view, can_delete)
+        values
+          (${secId}::uuid, 'behaviors', false, false),
+          (${secId}::uuid, 'storage', false, false),
+          (${secId}::uuid, 'studio_share_video', false, false),
+          (${secId}::uuid, 'studio_image_pool', false, false),
+          (${secId}::uuid, 'studio_backup_resources', false, false),
+          (${secId}::uuid, 'task_records', true, false)
+      `
+      const secLogin = await env.app.request("/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "limited-sec@example.test", password: secret }),
+      })
+      expect(secLogin.status).toBe(200)
+      const secCookie = secLogin.headers.get("set-cookie") ?? ""
+
+      expect(
+        (await env.app.request("/api/task-chains", { headers: { cookie: secCookie } })).status,
+      ).toBe(403)
+      expect(
+        (
+          await env.app.request("/api/share-nas-deletes", {
+            method: "POST",
+            headers: { "content-type": "application/json", cookie: secCookie },
+            body: JSON.stringify({ deviceId: env.device.id, paths: ["/a.mp4"] }),
+          })
+        ).status,
+      ).toBe(403)
+      expect(
+        (
+          await env.app.request(`/api/groups/${env.first.groupId}/dispatch-records/clear`, {
+            method: "POST",
+            headers: { "content-type": "application/json", cookie: secCookie },
+            body: JSON.stringify({ deviceIds: [env.device.id] }),
+          })
+        ).status,
+      ).toBe(403)
+    },
+    60000,
+  )
 })

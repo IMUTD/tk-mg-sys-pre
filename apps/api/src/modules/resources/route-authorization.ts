@@ -2,6 +2,7 @@ import type { Context } from "hono"
 
 import { GroupIdSchema, type Permission } from "../../lib/authorization"
 import { requireGroupAccess, requirePageView, requirePermission } from "../access/service"
+import { resolveSessionPrincipal } from "../access/session-cookie"
 import type { AuditRepository } from "../audit/service"
 import { writeAuditEvent } from "../audit/service"
 import type { AuthService, SessionPrincipal } from "../auth/service"
@@ -12,16 +13,6 @@ export type AuthorizedOperationRequest = {
 }
 export type OperationAuthorizationFailure = { readonly response: Response }
 
-const tokenFrom = (request: Request): string | null => {
-  const cookies = request.headers.get("cookie")
-  const token = cookies
-    ?.split(";")
-    .find((part) => part.trim().startsWith("tk_mg_session="))
-    ?.trim()
-    .slice(14)
-  return token === undefined || token.length === 0 ? null : token
-}
-
 export const authorizeOperationRequest = async (
   context: Context,
   authService: AuthService,
@@ -30,8 +21,7 @@ export const authorizeOperationRequest = async (
   permission: Permission,
   pageKey: string,
 ): Promise<AuthorizedOperationRequest | OperationAuthorizationFailure> => {
-  const token = tokenFrom(context.req.raw)
-  const principal = token === null ? null : await authService.session(token)
+  const principal = await resolveSessionPrincipal(context, authService)
   if (principal === null)
     return { response: context.json({ error: "authentication_required" }, 401) }
   const rawGroupId = context.req.param("groupId")

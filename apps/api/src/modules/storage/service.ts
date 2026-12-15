@@ -16,11 +16,25 @@ const secretEnvelope = z.object({
   secrets: z.record(z.string(), z.string().min(1).max(4_000)),
 })
 
+const isHttpUrl = (value: string): boolean => {
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
 const itemInput = z.object({
   bucket: z.string().trim().max(63).optional(),
-  endpoint: z.string().trim().max(512).optional(),
+  endpoint: z
+    .string()
+    .trim()
+    .max(512)
+    .refine((value) => value.length === 0 || isHttpUrl(value))
+    .optional(),
   id: z.string().uuid(),
-  loginUrl: z.string().trim().url().max(512),
+  loginUrl: z.string().trim().url().max(512).refine(isHttpUrl),
   name: z.string().trim().min(1).max(64),
   password: z.string().min(1).max(4_000).optional(),
   username: z.string().trim().min(1).max(256),
@@ -33,7 +47,7 @@ export const StorageConfigurationUpdateSchema = z.object({
 export type StorageConfigurationUpdate = z.infer<typeof StorageConfigurationUpdateSchema>
 
 export type NasCardView = NasItem & {
-  readonly password: string
+  readonly hasPassword: boolean
   readonly prefix: string
 }
 
@@ -88,7 +102,7 @@ const toView = (
   const secrets = readStoredSecrets(cipher, configuration.encryptedCredentials)
   return configuration.items.map((item) => ({
     ...item,
-    password: secrets[item.id] ?? "",
+    hasPassword: (secrets[item.id] ?? "").length > 0,
     prefix: `${actorId}/`,
   }))
 }

@@ -5,27 +5,15 @@ import type { AuditRepository } from "../audit/service"
 import { writeAuditEvent } from "../audit/service"
 import type { AuthService, SessionPrincipal } from "../auth/service"
 import { requirePageDelete } from "./service"
+import { resolveSessionPrincipal } from "./session-cookie"
 
 export type AuthorizedPageRequest = { readonly principal: SessionPrincipal }
 export type PageAuthorizationFailure = { readonly response: Response }
 
-const tokenFrom = (request: Request): string | null => {
-  const token = request.headers
-    .get("cookie")
-    ?.split(";")
-    .find((part) => part.trim().startsWith("tk_mg_session="))
-    ?.trim()
-    .slice(14)
-  return token === undefined || token.length === 0 ? null : token
-}
-
 export const sessionPrincipal = async (
   context: Context,
   authService: AuthService,
-): Promise<SessionPrincipal | null> => {
-  const token = tokenFrom(context.req.raw)
-  return token === null ? null : authService.session(token)
-}
+): Promise<SessionPrincipal | null> => resolveSessionPrincipal(context, authService)
 
 export const authorizePageViewRequest = async (
   context: Context,

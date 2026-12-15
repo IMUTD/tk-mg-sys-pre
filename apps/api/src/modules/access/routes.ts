@@ -4,32 +4,12 @@ import { GroupIdSchema, Permission, Role } from "../../lib/authorization"
 import { PageKey } from "../../lib/pages"
 import type { AuditRepository } from "../audit/service"
 import { writeAuditEvent } from "../audit/service"
-import type { AuthService, SessionPrincipal } from "../auth/service"
+import type { AuthService } from "../auth/service"
 import type { AccessGroup } from "../members/repository"
 import { requireGroupAccess, requirePageView, requirePermission } from "./service"
+import { resolveSessionPrincipal } from "./session-cookie"
 
 const authenticationRequired = { error: "authentication_required" } as const
-
-const resolvePrincipal = async (
-  request: Request,
-  authService: AuthService,
-): Promise<SessionPrincipal | null> => {
-  const cookieHeader = request.headers.get("cookie")
-  if (cookieHeader === null) {
-    return null
-  }
-
-  const tokenPart = cookieHeader.split(";").find((part) => part.trim().startsWith("tk_mg_session="))
-  if (tokenPart === undefined) {
-    return null
-  }
-
-  const [, token] = tokenPart.trim().split("=")
-  if (token === undefined || token.length === 0) {
-    return null
-  }
-  return authService.session(token)
-}
 
 const writeDeniedAuditEvent = async (
   auditRepository: AuditRepository,
@@ -53,7 +33,7 @@ export const registerFoundationAccessRoutes = (
 ): void => {
   if (groups !== undefined) {
     app.get("/api/access/groups", async (context) => {
-      const principal = await resolvePrincipal(context.req.raw, authService)
+      const principal = await resolveSessionPrincipal(context, authService)
       if (principal === null) {
         return context.json(authenticationRequired, 401)
       }
@@ -78,7 +58,7 @@ export const registerFoundationAccessRoutes = (
   }
 
   app.get("/api/groups/:groupId/resources", async (context) => {
-    const principal = await resolvePrincipal(context.req.raw, authService)
+    const principal = await resolveSessionPrincipal(context, authService)
     if (principal === null) {
       return context.json(authenticationRequired, 401)
     }
@@ -119,7 +99,7 @@ export const registerFoundationAccessRoutes = (
   })
 
   app.get("/api/foundation/configuration", async (context) => {
-    const principal = await resolvePrincipal(context.req.raw, authService)
+    const principal = await resolveSessionPrincipal(context, authService)
     if (principal === null) {
       return context.json(authenticationRequired, 401)
     }

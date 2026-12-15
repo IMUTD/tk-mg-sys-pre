@@ -335,6 +335,15 @@ export const registerAccountRoutes = (
       PageKey.Accounts,
     )
     if (hasOperationAuthorizationFailure(authorization)) return authorization.response
+    const denied = await rejectUnlessPageDelete(
+      context,
+      auditRepository,
+      authorization.principal,
+      "account.recycle",
+      `group:${authorization.groupId}`,
+      PageKey.Accounts,
+    )
+    if (denied !== null) return denied
     const input = await parseJson(context.req.raw, BatchSchema)
     if (input === null) return context.json({ error: "invalid_batch_request" }, 400)
     try {
@@ -463,6 +472,7 @@ export const registerAccountRoutes = (
       readonly groupId: string
       readonly principal: { readonly userId: UserId }
     }) => Promise<unknown>,
+    requireDelete = false,
   ) => {
     const authorization = await authorizeOperationRequest(
       context,
@@ -473,6 +483,17 @@ export const registerAccountRoutes = (
       PageKey.Accounts,
     )
     if (hasOperationAuthorizationFailure(authorization)) return authorization.response
+    if (requireDelete) {
+      const denied = await rejectUnlessPageDelete(
+        context,
+        auditRepository,
+        authorization.principal,
+        action,
+        `group:${authorization.groupId}`,
+        PageKey.Accounts,
+      )
+      if (denied !== null) return denied
+    }
     try {
       return context.json(
         await run({
@@ -548,6 +569,7 @@ export const registerAccountRoutes = (
             input.confirm,
           )
           .then((affected) => ({ affected })),
+      true,
     )
   })
   app.post("/api/groups/:groupId/operations/accounts/statistics/reset-banned", async (context) => {
@@ -561,6 +583,7 @@ export const registerAccountRoutes = (
         service
           .resetBanned(authorization.principal.userId, authorization.groupId, input.tag)
           .then((affected) => ({ affected })),
+      true,
     )
   })
   app.post("/api/groups/:groupId/operations/accounts/batch/group", async (context) => {

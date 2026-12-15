@@ -2,11 +2,13 @@ import type { Hono } from "hono"
 import type { z } from "zod"
 
 import { isPlatformScope, Role } from "../../lib/authorization"
+import { PageKey } from "../../lib/pages"
 
 import {
   authorizeAdministratorRequest,
   hasAdministratorAuthorizationFailure,
 } from "../access/administrator-authorization"
+import { rejectUnlessPageDelete } from "../access/page-authorization"
 import type { AuditRepository } from "../audit/service"
 import type { AuthService, SessionPrincipal } from "../auth/service"
 import { type Member, MemberIdSchema } from "./repository"
@@ -30,7 +32,14 @@ const parseJson = async <T>(request: Request, schema: z.ZodType<T>): Promise<T |
 }
 
 const conflictStatus = (code: string): 400 | 403 | 409 =>
-  code === "invalid_group_ids" ? 400 : code === "secondary_cannot_create" ? 403 : 409
+  code === "invalid_group_ids"
+    ? 400
+    : code === "secondary_cannot_create" ||
+        code === "cannot_modify_privileged_account" ||
+        code === "cannot_modify_self" ||
+        code === "permission_escalation_forbidden"
+      ? 403
+      : 409
 
 const LEGACY_SYSTEM_ACTOR_ID = "99999999-9999-4999-8999-999999999999"
 
@@ -64,8 +73,9 @@ export const registerMemberRoutes = (
     const member = (await service.list()).find((item) => item.id === memberId)
     return (
       member !== undefined &&
-      (member.id === principal.userId ||
-        member.groupIds.some((groupId) => principal.scope.groupIds.includes(groupId)))
+      memberLevel(member) === "secondary" &&
+      member.id !== principal.userId &&
+      member.groupIds.some((groupId) => principal.scope.groupIds.includes(groupId))
     )
   }
   app.get("/api/members/pages", async (context) => {
@@ -122,10 +132,26 @@ export const registerMemberRoutes = (
     if (hasAdministratorAuthorizationFailure(authorization)) return authorization.response
     const memberId = MemberIdSchema.safeParse(context.req.param("memberId"))
     if (!memberId.success) return context.json({ error: "invalid_member_id" }, 400)
+    if ((memberId.data as string) === (authorization.principal.userId as string)) {
+      return context.json({ error: "cannot_modify_self" }, 403)
+    }
     if (!(await visibleMember(authorization.principal, memberId.data)))
       return context.json({ error: "not_found" }, 404)
     const input = await parseJson(context.req.raw, MemberPermissionUpdateSchema)
     if (input === null) return context.json({ error: "invalid_member_permissions" }, 400)
+    if (authorization.principal.scope.role !== Role.Administrator) {
+      const actorPages = new Map<string, (typeof authorization.principal.scope.pages)[number]>(
+        authorization.principal.scope.pages.map((page) => [page.key, page]),
+      )
+      const escalates = input.pages.some((page) => {
+        const own = actorPages.get(page.key)
+        return (
+          (page.canView && (page.key === PageKey.Members || own?.canView !== true)) ||
+          (page.canDelete && (page.key === PageKey.Members || own?.canDelete !== true))
+        )
+      })
+      if (escalates) return context.json({ error: "permission_escalation_forbidden" }, 403)
+    }
     try {
       const items = await service.replaceMemberPermissions(
         authorization.principal.userId,
@@ -235,6 +261,9 @@ export const registerMemberRoutes = (
     if (hasAdministratorAuthorizationFailure(authorization)) return authorization.response
     const memberId = MemberIdSchema.safeParse(context.req.param("memberId"))
     if (!memberId.success) return context.json({ error: "invalid_member_id" }, 400)
+    if ((memberId.data as string) === (authorization.principal.userId as string)) {
+      return context.json({ error: "cannot_modify_self" }, 403)
+    }
     if (!(await visibleMember(authorization.principal, memberId.data)))
       return context.json({ error: "not_found" }, 404)
     const input = await parseJson(context.req.raw, MemberUpdateSchema)
@@ -266,6 +295,15 @@ export const registerMemberRoutes = (
     if (!memberId.success) return context.json({ error: "invalid_member_id" }, 400)
     if (!(await visibleMember(authorization.principal, memberId.data)))
       return context.json({ error: "not_found" }, 404)
+    const deleteDenied = await rejectUnlessPageDelete(
+      context,
+      auditRepository,
+      authorization.principal,
+      "member.delete",
+      `member:${memberId.data}`,
+      PageKey.Members,
+    )
+    if (deleteDenied !== null) return deleteDenied
     try {
       const result = await service.delete(authorization.principal.userId, memberId.data)
       return result === "not_found"

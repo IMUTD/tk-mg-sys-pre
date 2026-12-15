@@ -163,6 +163,8 @@ export type MytAccount = {
   favorite: boolean
   follower: number
   following: number
+  hasPassword?: boolean | undefined
+  hasTotp?: boolean | undefined
   id: number
   online: boolean
   password: string
@@ -422,16 +424,16 @@ const matchesQuick = (account: MytAccount, quick: readonly AccountQuickFilter[])
         if (account.username.length > 0) return false
         break
       case "noPassword":
-        if (account.password.length > 0) return false
+        if (account.hasPassword ?? account.password.length > 0) return false
         break
       case "hasPassword":
-        if (account.password.length === 0) return false
+        if (!(account.hasPassword ?? account.password.length > 0)) return false
         break
       case "noTotp":
-        if (account.totp.length > 0) return false
+        if (account.hasTotp ?? account.totp.length > 0) return false
         break
       case "hasTotp":
-        if (account.totp.length === 0) return false
+        if (!(account.hasTotp ?? account.totp.length > 0)) return false
         break
       case "online":
         if (!account.online) return false
@@ -671,8 +673,8 @@ export const accountsToCsv = (accounts: readonly MytAccount[]): string => {
       account.deviceSeq ?? "",
       account.proxyId ?? "",
       backTypeLabel(account.backType),
-      account.password.length > 0 ? "已配置" : "无",
-      account.totp.length > 0 ? "已配置" : "无",
+      (account.hasPassword ?? account.password.length > 0) ? "已配置" : "无",
+      (account.hasTotp ?? account.totp.length > 0) ? "已配置" : "无",
     ]
       .map((value) => csvCell(value))
       .join(","),

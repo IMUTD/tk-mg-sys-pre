@@ -4,19 +4,10 @@ import { Role } from "../../lib/authorization"
 import type { AuditRepository } from "../audit/service"
 import { writeAuditEvent } from "../audit/service"
 import type { AuthService, SessionPrincipal } from "../auth/service"
+import { resolveSessionPrincipal } from "./session-cookie"
 
 export type AuthorizedAdministratorRequest = { readonly principal: SessionPrincipal }
 export type AdministratorAuthorizationFailure = { readonly response: Response }
-
-const tokenFrom = (request: Request): string | null => {
-  const token = request.headers
-    .get("cookie")
-    ?.split(";")
-    .find((part) => part.trim().startsWith("tk_mg_session="))
-    ?.trim()
-    .slice(14)
-  return token === undefined || token.length === 0 ? null : token
-}
 
 export const authorizeAdministratorRequest = async (
   context: Context,
@@ -25,8 +16,7 @@ export const authorizeAdministratorRequest = async (
   action: string,
   target: string,
 ): Promise<AuthorizedAdministratorRequest | AdministratorAuthorizationFailure> => {
-  const token = tokenFrom(context.req.raw)
-  const principal = token === null ? null : await authService.session(token)
+  const principal = await resolveSessionPrincipal(context, authService)
   if (principal === null)
     return { response: context.json({ error: "authentication_required" }, 401) }
   const canManageMembers =

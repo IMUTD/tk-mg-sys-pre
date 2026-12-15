@@ -85,10 +85,19 @@ describe("storage routes", () => {
     await expect(response.json()).resolves.toEqual({ items: [], prefix: `${operatorId}/` })
   })
 
-  it("returns the secret to a storage viewer and hides it from the audit log", async () => {
+  it("never returns plaintext secrets to viewers and rejects non-http loginUrl", async () => {
     const { app, auditRepository } = createAuthenticatedApp()
     const adminCookie = await login(app, "admin@example.com")
     const operatorCookie = await login(app, "operator@example.com")
+
+    const jsUrl = await app.request("/api/storage/configuration", {
+      body: JSON.stringify({
+        items: [{ ...nasBody.items[0], loginUrl: "javascript:alert(1)" }],
+      }),
+      headers: { "Content-Type": "application/json", Cookie: adminCookie },
+      method: "PATCH",
+    })
+    expect(jsUrl.status).toBe(400)
 
     const saved = await app.request("/api/storage/configuration", {
       body: JSON.stringify(nasBody),
@@ -103,23 +112,27 @@ describe("storage routes", () => {
     })
 
     expect(saved.status).toBe(200)
-    await expect(saved.json()).resolves.toEqual({
+    const savedBody = await saved.json()
+    expect(JSON.stringify(savedBody)).not.toContain("nas-password")
+    expect(savedBody).toEqual({
       items: [
         {
           bucket: "backup",
           endpoint: "http://192.168.76.19:8010",
+          hasPassword: true,
           id: cardId,
           loginUrl: "http://192.168.76.19:8010",
           name: "机房",
-          password: "nas-password",
           prefix: `${administratorId}/`,
           username: "admin",
         },
       ],
       prefix: `${administratorId}/`,
     })
-    await expect(again.json()).resolves.toMatchObject({
-      items: [{ id: cardId, password: "nas-password", prefix: `${administratorId}/` }],
+    const againBody = await again.json()
+    expect(JSON.stringify(againBody)).not.toContain("nas-password")
+    expect(againBody).toMatchObject({
+      items: [{ hasPassword: true, id: cardId, prefix: `${administratorId}/` }],
     })
     expect(hidden.status).toBe(404)
     expect(JSON.stringify(auditRepository.all())).not.toContain("nas-password")

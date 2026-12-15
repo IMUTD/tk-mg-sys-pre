@@ -7,6 +7,7 @@ import { type AccountTagStatistic, bannedRate } from "./myt-account"
 
 type StatisticsDialogProps = {
   readonly accountInfoCount: number
+  readonly canDelete: boolean
   readonly canWrite: boolean
   readonly onBatchCheck: (tags: readonly string[]) => void
   readonly onCancel: () => void
@@ -20,6 +21,7 @@ type StatisticsDialogProps = {
 
 export const AccountStatisticsDialog = ({
   accountInfoCount,
+  canDelete,
   canWrite,
   onBatchCheck,
   onCancel,
@@ -123,15 +125,19 @@ export const AccountStatisticsDialog = ({
                       <Button onClick={() => onCheck(row.tag)} size="small" type="primary">
                         检查
                       </Button>
-                      <Button danger onClick={() => onDeleteBanned(row.tag)} size="small">
-                        封号
-                      </Button>
-                      <Button onClick={() => onReset(row.tag)} size="small" type="primary">
-                        重置
-                      </Button>
-                      <Button danger onClick={() => onDeleteAll(row.tag)} size="small">
-                        全部删除
-                      </Button>
+                      {canDelete ? (
+                        <>
+                          <Button danger onClick={() => onDeleteBanned(row.tag)} size="small">
+                            封号
+                          </Button>
+                          <Button onClick={() => onReset(row.tag)} size="small" type="primary">
+                            重置
+                          </Button>
+                          <Button danger onClick={() => onDeleteAll(row.tag)} size="small">
+                            全部删除
+                          </Button>
+                        </>
+                      ) : null}
                     </Space>
                   ),
                   title: "操作",

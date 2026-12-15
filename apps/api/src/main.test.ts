@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
 
+import { pingRedisWithTimeout } from "./composition"
 import { createApiRequestHandler, createShutdownHandler, parseApiRuntimeConfig } from "./main"
 
 describe("parseApiRuntimeConfig", () => {
@@ -69,5 +70,19 @@ describe("createShutdownHandler", () => {
 
     // Then
     expect(closeCount).toBe(1)
+  })
+})
+
+describe("pingRedisWithTimeout", () => {
+  it("resolves when redis responds before the timeout", async () => {
+    await expect(pingRedisWithTimeout({ ping: async () => "PONG" }, 100)).resolves.toBeUndefined()
+  })
+
+  it("rejects promptly when redis ping hangs instead of blocking readiness forever", async () => {
+    const startedAt = Date.now()
+    await expect(
+      pingRedisWithTimeout({ ping: () => new Promise<string>(() => undefined) }, 40),
+    ).rejects.toThrow("timed out")
+    expect(Date.now() - startedAt).toBeLessThan(500)
   })
 })

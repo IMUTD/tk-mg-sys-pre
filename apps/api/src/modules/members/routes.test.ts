@@ -293,6 +293,13 @@ describe("member routes", () => {
         passwordHash: "unused",
         role: Role.Operator,
       })
+      const peer = await repository.create({
+        displayName: "同组二级",
+        email: "peer@example.com",
+        groupIds: [GroupIdSchema.parse(groupId)],
+        passwordHash: "unused",
+        role: Role.Operator,
+      })
       const elsewhere = await repository.create({
         displayName: "别家二级",
         email: "elsewhere@example.com",
@@ -349,7 +356,7 @@ describe("member routes", () => {
         })
         return response.headers.get("set-cookie") ?? ""
       }
-      return { app, cookieFor, elsewhere, primary, secondary }
+      return { app, cookieFor, elsewhere, peer, primary, secondary }
     }
 
     const listLevels = async (
@@ -368,6 +375,7 @@ describe("member routes", () => {
       const { app, cookieFor } = await levelApp()
       expect(await listLevels(app, await cookieFor("platform@example.com"))).toEqual({
         "elsewhere@example.com": "secondary",
+        "peer@example.com": "secondary",
         "secondary@example.com": "secondary",
       })
     })
@@ -375,6 +383,7 @@ describe("member routes", () => {
     it("keeps a primary user to its own group's second-level users, without itself", async () => {
       const { app, cookieFor } = await levelApp()
       expect(await listLevels(app, await cookieFor("primary@example.com"))).toEqual({
+        "peer@example.com": "secondary",
         "secondary@example.com": "secondary",
       })
     })
@@ -411,6 +420,71 @@ describe("member routes", () => {
         method: "DELETE",
       })
       expect(removed.status).toBe(404)
+    })
+
+    it("blocks secondary users from mutating administrators, self, escalating pages, or deleting without canDelete", async () => {
+      const { app, cookieFor, peer, primary, secondary } = await levelApp()
+      const cookie = await cookieFor("secondary@example.com")
+      const jsonHeaders = { "Content-Type": "application/json", Cookie: cookie }
+
+      // Cannot mutate primary administrator in the same group
+      expect(
+        (
+          await app.request(`/api/members/${primary.id}`, {
+            body: JSON.stringify({ enabled: false, role: "operator" }),
+            headers: jsonHeaders,
+            method: "PATCH",
+          })
+        ).status,
+      ).toBe(404)
+      expect(
+        (
+          await app.request(`/api/members/${primary.id}`, {
+            headers: { Cookie: cookie },
+            method: "DELETE",
+          })
+        ).status,
+      ).toBe(404)
+
+      // Cannot mutate own permissions or disable self
+      const selfPerm = await app.request(`/api/members/${secondary.id}/permissions`, {
+        body: JSON.stringify({
+          pages: [{ canDelete: true, canView: true, key: PageKey.Accounts }],
+        }),
+        headers: jsonHeaders,
+        method: "PUT",
+      })
+      expect(selfPerm.status).toBe(403)
+
+      // Cannot escalate a same-group peer to PageKey.Members or grant canDelete it lacks
+      const escalateMembers = await app.request(`/api/members/${peer.id}/permissions`, {
+        body: JSON.stringify({
+          pages: [{ canDelete: false, canView: true, key: PageKey.Members }],
+        }),
+        headers: jsonHeaders,
+        method: "PUT",
+      })
+      expect(escalateMembers.status).toBe(403)
+      await expect(escalateMembers.json()).resolves.toEqual({
+        error: "permission_escalation_forbidden",
+      })
+
+      const escalateDelete = await app.request(`/api/members/${peer.id}/permissions`, {
+        body: JSON.stringify({
+          pages: [{ canDelete: true, canView: true, key: PageKey.Accounts }],
+        }),
+        headers: jsonHeaders,
+        method: "PUT",
+      })
+      expect(escalateDelete.status).toBe(403)
+
+      // Cannot delete a same-group peer when Members page lacks canDelete
+      const deletePeer = await app.request(`/api/members/${peer.id}`, {
+        headers: { Cookie: cookie },
+        method: "DELETE",
+      })
+      expect(deletePeer.status).toBe(403)
+      await expect(deletePeer.json()).resolves.toEqual({ error: "permission_denied" })
     })
   })
 })

@@ -69,6 +69,8 @@ export const toDeskAccount = (item: OperationAccount, index: number): MytAccount
   favorite: (item.favorite ?? 0) > 0,
   follower: item.follower ?? 0,
   following: item.following ?? 0,
+  hasPassword: item.hasPassword,
+  hasTotp: item.hasTotp,
   id: index + 1,
   online: item.online,
   password: "",
@@ -95,6 +97,8 @@ export const applyCredential = (account: MytAccount, credential: AccountCredenti
   return {
     ...account,
     extra: { ...account.extra, task_param_copy: { parsed_reg_resource: resource } },
+    hasPassword: credential.password.length > 0 || account.hasPassword === true,
+    hasTotp: credential.totp.length > 0 || account.hasTotp === true,
     password: credential.password,
     totp: credential.totp,
     updateTime: account.updateTime || nowText(),

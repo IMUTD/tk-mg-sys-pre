@@ -8,7 +8,7 @@ import { AccountsListPage } from "./list-page"
 afterEach(() => vi.unstubAllGlobals())
 
 describe("account page API wiring", () => {
-  it("loads all live and recycled pages, batches credentials and clears data when changing groups", async () => {
+  it("loads all live and recycled pages without eager bulk credential fetches and clears data when changing groups", async () => {
     const firstGroup = "11111111-1111-4111-8111-111111111111"
     const secondGroup = "22222222-2222-4222-8222-222222222222"
     const credentialBatches: { groupId: string; ids: string[] }[] = []
@@ -90,14 +90,12 @@ describe("account page API wiring", () => {
       { groupId: firstGroup, page: 2, deleted: false },
       { groupId: firstGroup, page: 1, deleted: true },
     ])
-    expect(credentialBatches.map((batch) => batch.ids.length)).toEqual([500, 2])
-    expect(credentialBatches.every((batch) => batch.groupId === firstGroup)).toBe(true)
+    expect(credentialBatches).toEqual([])
     expect(screen.queryByText("first.account.502")).not.toBeInTheDocument()
     view.rerender(page(secondGroup))
     expect(await screen.findByText("second.account.999")).toBeVisible()
     await waitFor(() => expect(screen.queryByText("first.account.0")).not.toBeInTheDocument())
-    expect(credentialBatches.at(-1)?.groupId).toBe(secondGroup)
-    expect(credentialBatches.at(-1)?.ids).toHaveLength(1)
+    expect(credentialBatches).toEqual([])
   })
 
   it("creates, updates with proxy binding, recycles, and permanently deletes through the backend API", async () => {
@@ -289,7 +287,7 @@ describe("account page API wiring", () => {
 
     await user.click(screen.getByRole("button", { name: "回收站" }))
     const recycleDialog = await screen.findByRole("dialog")
-    expect(await within(recycleDialog).findByText("api.user.edited")).toBeVisible()
+    await waitFor(() => expect(within(recycleDialog).getByText("api.user.edited")).toBeVisible())
     await user.click(within(recycleDialog).getByRole("button", { name: "彻底删除" }))
     const hardDeleteConfirm = (await screen.findAllByRole("dialog")).at(-1)
     if (hardDeleteConfirm === undefined) throw new Error("missing hard delete confirm")

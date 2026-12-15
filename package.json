@@ -12,7 +12,7 @@
     "lint": "biome check .",
     "test": "pnpm --recursive run test",
     "test:e2e:smoke": "pnpm --dir apps/web exec playwright test e2e/auth.spec.ts e2e/devices.spec.ts",
-    "test:postgres": "pnpm --filter @tk-mg/api test:postgres",
+    "test:postgres": "pnpm --filter @tk-mg/api test:postgres && pnpm --filter @tk-mg/crawler test:postgres",
     "test:postgres:local": "powershell -ExecutionPolicy Bypass -File infra/scripts/test-postgres.ps1",
     "typecheck": "pnpm --recursive run typecheck"
   },

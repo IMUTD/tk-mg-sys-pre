@@ -3,10 +3,10 @@ const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b
 export type NasCard = {
   readonly bucket: string
   readonly endpoint: string
+  readonly hasPassword: boolean
   readonly id: string
   readonly loginUrl: string
   readonly name: string
-  readonly password: string
   readonly prefix: string
   readonly username: string
 }
@@ -17,6 +17,8 @@ export type NasAccess = {
   readonly endpoint: string
   readonly secret: string
 }
+
+export const isHttpUrl = (address: string): boolean => loginAddress(address) !== null
 
 export const readNasCards = (payload: unknown): NasCard[] => {
   if (typeof payload !== "object" || payload === null || !("items" in payload)) return []
@@ -29,7 +31,6 @@ export const readNasCards = (payload: unknown): NasCard[] => {
       typeof row.id !== "string" ||
       typeof row.loginUrl !== "string" ||
       typeof row.name !== "string" ||
-      typeof row.password !== "string" ||
       typeof row.username !== "string"
     ) {
       return []
@@ -38,10 +39,10 @@ export const readNasCards = (payload: unknown): NasCard[] => {
       {
         bucket: typeof row.bucket === "string" ? row.bucket : "",
         endpoint: typeof row.endpoint === "string" ? row.endpoint : "",
+        hasPassword: row.hasPassword === true,
         id: row.id,
         loginUrl: row.loginUrl,
         name: row.name,
-        password: row.password,
         prefix: typeof row.prefix === "string" ? row.prefix : "",
         username: row.username,
       },

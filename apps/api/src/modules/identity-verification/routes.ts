@@ -1,7 +1,7 @@
 import type { Context, Handler, Hono } from "hono"
-import { getCookie } from "hono/cookie"
 import { z } from "zod"
 import { type UserId, UserIdSchema } from "../../lib/authorization"
+import { resolveSessionPrincipal } from "../access/session-cookie"
 import type { AuthService } from "../auth/service"
 import {
   listQuerySchema,
@@ -22,8 +22,7 @@ export const registerIdentityRoutes = (
     async (context) => {
       context.header("Cache-Control", "no-store")
       try {
-        const token = getCookie(context, "tk_mg_session")
-        const principal = token ? await authService.session(token) : null
+        const principal = await resolveSessionPrincipal(context, authService)
         if (!principal) throw new IdentityError("authentication_required", 401)
         if (context.req.method === "POST") requireSameOrigin(context.req.raw)
         return await handler(context, principal.userId)

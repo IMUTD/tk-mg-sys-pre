@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Hono } from "hono"
 import { registerIdentityGate } from "../access/identity-gate"
+import { readSessionCookie, resolveSessionPrincipal } from "../access/session-cookie"
 import { withIdentityAccess } from "./identity-session"
 import { createAuthService, createInMemoryAuthRepository } from "./service"
 
@@ -144,5 +145,36 @@ describe("identity session and backend gate", () => {
     expect((await app.request("/api/tasks", { headers: { cookie } })).status).toBe(403)
     await dynamic.logout(login.sessionToken)
     expect((await app.request("/api/tasks", { headers: { cookie } })).status).toBe(401)
+  })
+
+  test("rejects duplicate session cookie smuggling with or without whitespace around '='", async () => {
+    const { auth, login } = await setup()
+    const app = new Hono()
+    registerIdentityGate(app, auth)
+    app.get("/api/tasks", async (c) => {
+      const principal = await resolveSessionPrincipal(c, auth)
+      return c.json({ userId: principal?.userId ?? null })
+    })
+
+    const smuggledWithSpace = `tk_mg_session =verified-token; tk_mg_session=${login.sessionToken}`
+    const smuggledDuplicate = `tk_mg_session=${login.sessionToken}; tk_mg_session=other-token`
+
+    expect(
+      readSessionCookie(
+        new Request("http://test/api/tasks", { headers: { cookie: smuggledWithSpace } }),
+      ),
+    ).toBeNull()
+    expect(
+      readSessionCookie(
+        new Request("http://test/api/tasks", { headers: { cookie: smuggledDuplicate } }),
+      ),
+    ).toBeNull()
+
+    expect(
+      (await app.request("/api/tasks", { headers: { cookie: smuggledWithSpace } })).status,
+    ).toBe(401)
+    expect(
+      (await app.request("/api/tasks", { headers: { cookie: smuggledDuplicate } })).status,
+    ).toBe(401)
   })
 })

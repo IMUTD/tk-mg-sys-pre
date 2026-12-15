@@ -252,4 +252,39 @@ describe("dispatch progress", () => {
     })
     expect(segments[0]?.note).toBe("已手动重跑")
   })
+
+  it("redacts account secrets, mail tokens, sensitive keys, and vmess links even without source metadata", () => {
+    const hiddenBySource = publicParameters(
+      {
+        a: "super-secret-password",
+        b: "refresh-token-value",
+        c: "backup-key-value",
+        d: "client-id-value",
+        keep: "visible",
+      },
+      {
+        a: "account.secret",
+        b: "account.ms_token",
+        c: "account.backup_key",
+        d: "account.ms_client_id",
+      },
+    )
+    expect(hiddenBySource).toEqual({ keep: "visible" })
+
+    const hiddenByKeyOrValue = publicParameters(
+      {
+        msToken: "ms-token-1",
+        ms_token: "ms-token-2",
+        password: "pw",
+        refreshToken: "rt",
+        s5Password: "s5pw",
+        secret: "sec",
+        token: "tok",
+        vmessLink: "vmess://eyJhZGQiOiIxMC4wLjAuMSJ9",
+        safe: "ok",
+      },
+      {},
+    )
+    expect(hiddenByKeyOrValue).toEqual({ safe: "ok" })
+  })
 })

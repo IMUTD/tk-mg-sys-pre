@@ -28,22 +28,27 @@ import { decodeIdentityImage, readIdentityImage } from "./upload"
 export const createIdentityService = (dependencies: IdentityDependencies): IdentityService => {
   const { sql, cipher, config, provider } = dependencies
   const clock = dependencies.clock ?? (() => new Date())
-  const getSummary = async (userId: string) => {
+  const getSummary = async (userId: string, expireIfVerifying: boolean) => {
     const now = clock()
-    await expireForUser(sql, userId, now)
-    return summary(
-      await actorById(sql, userId),
-      await bindingByUser(sql, userId),
-      config,
-      now,
-      cipher,
-    )
+    let binding = await bindingByUser(sql, userId)
+    if (expireIfVerifying && config.mode !== "off" && binding.status === "verifying") {
+      await expireForUser(sql, userId, now)
+      binding = await bindingByUser(sql, userId)
+    }
+    return summary(await actorById(sql, userId), binding, config, now, cipher)
   }
   return {
-    getAccess: getSummary,
+    getAccess: (userId) => getSummary(userId, false),
     getMe: async (userId) => {
-      requireSelf(await actorById(sql, userId))
-      return getSummary(userId)
+      const now = clock()
+      const actor = await actorById(sql, userId)
+      requireSelf(actor)
+      let binding = await bindingByUser(sql, userId)
+      if (config.mode !== "off" && binding.status === "verifying") {
+        await expireForUser(sql, userId, now)
+        binding = await bindingByUser(sql, userId)
+      }
+      return summary(actor, binding, config, now, cipher)
     },
     submit: async (input) => {
       if (!input.consentAccepted || input.consentVersion !== ConsentVersion)

@@ -7,6 +7,7 @@ import { z } from "zod"
 import { canDeletePage, canViewPage, isPlatformScope } from "../lib/authorization"
 import type { SecretCipher } from "../lib/crypto"
 import { PageKey } from "../lib/pages"
+import { readSessionCookie, resolveSessionPrincipal } from "./access/session-cookie"
 import {
   accountAnchorCatalog,
   type ChainAnchor,
@@ -186,15 +187,8 @@ const sessionUser = async (sql: Query, token: string): Promise<string | null> =>
 }
 
 const userFromRequest = async (sql: Query, request: Request): Promise<string | null> => {
-  const header = request.headers.get("cookie") ?? ""
-  const matched = /(?:^|;\s*)tk_mg_session=([^;]+)/.exec(header)
-  let token = ""
-  try {
-    token = matched === null ? "" : decodeURIComponent(matched[1] ?? "")
-  } catch {
-    return null
-  }
-  if (token === "") return null
+  const token = readSessionCookie(request)
+  if (token === null) return null
   return sessionUser(sql, token)
 }
 
@@ -982,6 +976,9 @@ const claimOnce = async (sql: Sql, device: AgentDevice): Promise<ClaimRow | null
         left join task_chain tc on tc.id = t.task_chain_id
         left join device_instance di on di.id = s.instance_id
         where d.id = ${device.deviceId}::uuid
+          and d.enabled = true
+          and not d.assignment_pending
+          and t.group_id = d.group_id
           and t.status in ('queued', 'dispatching', 'ood')
           and t.executor_key = 'box-agent' and t.cancel_requested_at is null
           and (
@@ -1168,6 +1165,71 @@ export const registerBoxLink = (
   replayFailedStage: (groupId: string, taskId: string) => Promise<void> = async () => undefined,
   cipher?: SecretCipher,
 ) => {
+  app.use("/api/*", async (context, next) => {
+    const path = context.req.path
+    let pages: readonly string[] = []
+    if (
+      path === "/api/skills" ||
+      path === "/api/behavior-anchors" ||
+      path.startsWith("/api/behavior-chains") ||
+      path === "/api/task-chains" ||
+      path.startsWith("/api/task-chains/")
+    )
+      pages = [PageKey.Behaviors]
+    else if (
+      path.startsWith("/api/share-") ||
+      path === "/api/storage/nas-entries" ||
+      path === "/api/storage/nas-refresh"
+    )
+      pages = [
+        PageKey.StudioShareVideo,
+        PageKey.StudioImagePool,
+        PageKey.StudioBackupResources,
+        PageKey.Storage,
+      ]
+    else if (path.startsWith("/api/box-service/orders") || path === "/api/box-service/fees")
+      pages = [PageKey.BoxOrders]
+    else if (path === "/api/box-service" || path.startsWith("/api/box-service/"))
+      pages = [PageKey.BoxService]
+    else if (path.startsWith("/api/box-") || path === "/api/devices/labels")
+      pages = [PageKey.Devices]
+    else if (
+      path.startsWith("/api/devices") ||
+      path.startsWith("/api/tasks") ||
+      path === "/api/frames"
+    )
+      pages = [PageKey.Devices, PageKey.Behaviors]
+    else if (path === "/api/operation-logs")
+      pages = [PageKey.WorkLogs, PageKey.Devices, PageKey.Behaviors]
+    if (pages.length === 0) return next()
+    const principal = await resolveSessionPrincipal(context, authService)
+    if (principal === null) return context.json({ error: "authentication_required" }, 401)
+    const boxServicePath = path === "/api/box-service" || path.startsWith("/api/box-service/")
+    const view = pages.some((page) => canViewPage(principal.scope, page))
+    const isDeleteAction =
+      context.req.method === "DELETE" ||
+      path === "/api/share-nas-deletes" ||
+      path === "/api/share-nas-directory-deletes"
+    const remove = !isDeleteAction || pages.some((page) => canDeletePage(principal.scope, page))
+    const catalogDelete =
+      context.req.method === "DELETE" &&
+      (path.startsWith("/api/box-remarks/") || path.startsWith("/api/box-groups/"))
+    if (
+      !view ||
+      !remove ||
+      (boxServicePath && !isPlatformScope(principal.scope)) ||
+      (catalogDelete && principal.scope.role !== "administrator")
+    ) {
+      await writeAuditEvent(auditRepository, {
+        action: "box.access",
+        actorId: principal.userId,
+        outcome: "denied",
+        target: path,
+      })
+      return context.json({ error: "permission_denied" }, 403)
+    }
+    return next()
+  })
   registerBusinessLabels(app, sql, authService, auditRepository)
   registerTaskChains(app, sql, userFromRequest)
   const frames = new Map<string, FrameHit>()
@@ -1214,57 +1276,6 @@ export const registerBoxLink = (
     return next()
   })
   registerMailCode(app, sql, cipher)
-  app.use("/api/*", async (context, next) => {
-    const path = context.req.path
-    let pages: readonly string[] = []
-    if (
-      path === "/api/skills" ||
-      path === "/api/behavior-anchors" ||
-      path.startsWith("/api/behavior-chains")
-    )
-      pages = [PageKey.Behaviors]
-    else if (path.startsWith("/api/box-service/orders") || path === "/api/box-service/fees")
-      pages = [PageKey.BoxOrders]
-    else if (path === "/api/box-service" || path.startsWith("/api/box-service/"))
-      pages = [PageKey.BoxService]
-    else if (path.startsWith("/api/box-") || path === "/api/devices/labels")
-      pages = [PageKey.Devices]
-    else if (
-      path.startsWith("/api/devices") ||
-      path.startsWith("/api/tasks") ||
-      path === "/api/frames"
-    )
-      pages = [PageKey.Devices, PageKey.Behaviors]
-    else if (path === "/api/operation-logs")
-      pages = [PageKey.WorkLogs, PageKey.Devices, PageKey.Behaviors]
-    if (pages.length === 0) return next()
-    const cookie =
-      /(?:^|;\s*)tk_mg_session=([^;]+)/.exec(context.req.header("cookie") ?? "")?.[1] ?? ""
-    const principal = await authService.session(cookie)
-    if (principal === null) return context.json({ error: "authentication_required" }, 401)
-    const boxServicePath = path === "/api/box-service" || path.startsWith("/api/box-service/")
-    const view = pages.some((page) => canViewPage(principal.scope, page))
-    const remove =
-      context.req.method !== "DELETE" || pages.some((page) => canDeletePage(principal.scope, page))
-    const catalogDelete =
-      context.req.method === "DELETE" &&
-      (path.startsWith("/api/box-remarks/") || path.startsWith("/api/box-groups/"))
-    if (
-      !view ||
-      !remove ||
-      (boxServicePath && !isPlatformScope(principal.scope)) ||
-      (catalogDelete && principal.scope.role !== "administrator")
-    ) {
-      await writeAuditEvent(auditRepository, {
-        action: "box.access",
-        actorId: principal.userId,
-        outcome: "denied",
-        target: path,
-      })
-      return context.json({ error: "permission_denied" }, 403)
-    }
-    return next()
-  })
   app.use("*", async (context, next) => {
     const path = context.req.path
     const ids = path.matchAll(
@@ -1385,6 +1396,7 @@ export const registerBoxLink = (
       set box_online = (dev.status = 'online' and dev.enabled)
       from dev
       where e.device_id = dev.id
+        and e.box_online is distinct from (dev.status = 'online' and dev.enabled)
     `
     await sql`
       update execution_task_device_lease

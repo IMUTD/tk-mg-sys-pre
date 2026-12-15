@@ -4,6 +4,7 @@ import { z } from "zod"
 import { Permission } from "../../lib/authorization"
 import type { SecretCipher } from "../../lib/crypto"
 import { PageKey } from "../../lib/pages"
+import { rejectUnlessPageDelete } from "../access/page-authorization"
 import { type AuditRepository, writeAuditEvent } from "../audit/service"
 import type { AuthService } from "../auth/service"
 import { administratorFor } from "../business-labels"
@@ -11,6 +12,7 @@ import {
   authorizeOperationRequest,
   hasOperationAuthorizationFailure,
 } from "../resources/route-authorization"
+import { publicParameters } from "./dispatch-progress"
 import { createDispatchRepository, type DispatchSelection } from "./repository"
 import { accountRunStatus } from "./run-status"
 
@@ -293,6 +295,7 @@ const groupRecords = (
     readonly repeatIndex: number
     readonly sequence: number
     readonly skill: string
+    readonly sources?: Record<string, string>
     readonly stageName: string
     readonly stagePosition: number
     readonly stepStatus: string
@@ -388,7 +391,7 @@ const groupRecords = (
       autoRetryLimit: row.autoRetryLimit ?? 0,
       autoUsed: row.autoUsed ?? 0,
       linked: true,
-      parameters: row.parameters,
+      parameters: publicParameters(row.parameters, row.sources ?? {}),
       queuePriority: row.queuePriority ?? 0,
       refreshExternal: row.refreshExternal === true,
       repeatCount: row.repeatCount,
@@ -422,7 +425,7 @@ const groupRecords = (
       autoRetryLimit: 0,
       autoUsed: 0,
       linked: false,
-      parameters: row.parameters,
+      parameters: publicParameters(row.parameters),
       queuePriority: 0,
       refreshExternal: false,
       repeatCount: 1,
@@ -682,6 +685,9 @@ export const registerDispatchRoutes = (
       input.ids,
     )
     if (started.kind === "missing") return context.json({ error: "not_found" }, 404)
+    if (started.kind === "device_unavailable") {
+      return context.json({ boxes: started.boxes, error: "device_unavailable" }, 409)
+    }
     if (started.kind === "expired") {
       return context.json({ boxes: started.boxes, error: "service_expired" }, 409)
     }
@@ -744,6 +750,15 @@ export const registerDispatchRoutes = (
       PageKey.TaskRecords,
     )
     if (hasOperationAuthorizationFailure(authorization)) return authorization.response
+    const deleteDenied = await rejectUnlessPageDelete(
+      context,
+      auditRepository,
+      authorization.principal,
+      "dispatch.records.clear",
+      `group:${authorization.groupId}`,
+      PageKey.TaskRecords,
+    )
+    if (deleteDenied !== null) return deleteDenied
     const input = await readJson(context.req.raw, ClearSchema)
     if (input === null) return context.json({ error: "invalid_dispatch_request" }, 400)
     const removed = await repository.clearRecords(

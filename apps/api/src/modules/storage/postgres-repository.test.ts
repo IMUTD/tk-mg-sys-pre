@@ -72,8 +72,10 @@ describe("PostgreSQL storage repository", () => {
         ],
       })
 
-      expect(status.items[0]?.password).toBe(credentialSecret)
-      expect(kept.items[0]?.password).toBe(credentialSecret)
+      expect(status.items[0]?.hasPassword).toBe(true)
+      expect(status.items[0]).not.toHaveProperty("password")
+      expect(kept.items[0]?.hasPassword).toBe(true)
+      expect(kept.items[0]).not.toHaveProperty("password")
       expect(encryptedCredentials).not.toBeNull()
       expect(encryptedCredentials ?? "").not.toContain(credentialSecret)
       expect(cipher.decrypt(encryptedCredentials ?? "")).toContain(credentialSecret)

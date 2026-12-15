@@ -28,7 +28,13 @@ export const MAX_QUANTITY = 1000
 export const MAX_TRANSFER_ITEMS = MAX_QUANTITY
 
 const RemarkSchema = z.string().trim().min(1).max(500)
-const IdempotencyKeySchema = z.string().trim().min(8).max(64)
+/** 禁止冒号，确保客户端幂等键与系统合成键（如 refund:<orderId>）命名空间完全隔离。 */
+const IdempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(8)
+  .max(64)
+  .refine((value) => !value.includes(":"))
 const PageFields = {
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),

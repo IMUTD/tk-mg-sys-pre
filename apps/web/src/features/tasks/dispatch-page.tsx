@@ -24,6 +24,7 @@ import { DispatchForm } from "./dispatch-form"
 import "./tasks.css"
 
 type DispatchPageProps = {
+  readonly canDelete?: boolean
   readonly canWrite: boolean
   readonly groupId: string
 }
@@ -192,7 +193,11 @@ const SegmentList = ({
   </div>
 )
 
-export const DispatchListPage = ({ canWrite, groupId }: DispatchPageProps): ReactNode => {
+export const DispatchListPage = ({
+  canDelete = false,
+  canWrite,
+  groupId,
+}: DispatchPageProps): ReactNode => {
   const { message, modal } = App.useApp()
   const [rows, setRows] = useState<readonly DispatchRow[]>([])
   const [selectionScope, setSelectionScope] = useState<SelectionScope>("all")
@@ -465,7 +470,7 @@ export const DispatchListPage = ({ canWrite, groupId }: DispatchPageProps): Reac
               开始
             </Button>
           ) : null}
-          {canWrite ? (
+          {canDelete ? (
             <Button
               danger
               disabled={selected.length === 0}

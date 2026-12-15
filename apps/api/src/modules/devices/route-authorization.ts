@@ -2,11 +2,10 @@ import type { Context } from "hono"
 
 import { GroupIdSchema, type Permission } from "../../lib/authorization"
 import { requireGroupAccess, requirePageView, requirePermission } from "../access/service"
+import { resolveSessionPrincipal } from "../access/session-cookie"
 import type { AuditRepository } from "../audit/service"
 import { writeAuditEvent } from "../audit/service"
 import type { AuthService, SessionPrincipal } from "../auth/service"
-
-const sessionCookieName = "tk_mg_session"
 
 export type AuthorizedDeviceRequest = {
   readonly groupId: string
@@ -14,19 +13,6 @@ export type AuthorizedDeviceRequest = {
 }
 
 export type DeviceAuthorizationFailure = { readonly response: Response }
-
-const sessionTokenFrom = (request: Request): string | null => {
-  const cookieHeader = request.headers.get("cookie")
-  if (cookieHeader === null) {
-    return null
-  }
-  const token = cookieHeader
-    .split(";")
-    .find((part) => part.trim().startsWith(`${sessionCookieName}=`))
-    ?.trim()
-    .slice(`${sessionCookieName}=`.length)
-  return token === undefined || token.length === 0 ? null : token
-}
 
 const auditDenied = async (
   auditRepository: AuditRepository,
@@ -45,8 +31,7 @@ export const authorizeDeviceRequest = async (
   permission: Permission,
   pageKey: string,
 ): Promise<AuthorizedDeviceRequest | DeviceAuthorizationFailure> => {
-  const sessionToken = sessionTokenFrom(context.req.raw)
-  const principal = sessionToken === null ? null : await authService.session(sessionToken)
+  const principal = await resolveSessionPrincipal(context, authService)
   if (principal === null) {
     return { response: context.json({ error: "authentication_required" }, 401) }
   }

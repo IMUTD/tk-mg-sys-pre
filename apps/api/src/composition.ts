@@ -65,9 +65,45 @@ export type ProductionApp = {
   readonly close: () => Promise<void>
   readonly purgeExpiredRows: () => Promise<void>
 }
+const REDIS_READY_TIMEOUT_MS = 2_000
+const REDIS_ERROR_LOG_INTERVAL_MS = 30_000
+
+export const pingRedisWithTimeout = async (
+  redis: { readonly ping: () => Promise<unknown> },
+  timeoutMs = REDIS_READY_TIMEOUT_MS,
+): Promise<void> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`Redis readiness check timed out after ${timeoutMs}ms`))
+      }, timeoutMs)
+      redis.ping().then(
+        () => resolve(),
+        (error) => reject(error),
+      )
+    })
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 export const createProductionApp = (config: ProductionAppConfig): ProductionApp => {
   const client = createSqlClient(config.databaseUrl)
-  const redis = new Redis(config.redisUrl, { maxRetriesPerRequest: null })
+  const redis = new Redis(config.redisUrl, {
+    connectTimeout: REDIS_READY_TIMEOUT_MS,
+    maxRetriesPerRequest: 1,
+  })
+  let lastRedisErrorAt = 0
+  redis.on("error", (error) => {
+    const now = Date.now()
+    if (now - lastRedisErrorAt >= REDIS_ERROR_LOG_INTERVAL_MS) {
+      lastRedisErrorAt = now
+      console.error(
+        `redis connection error: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  })
   const authRepository = createPostgresAuthRepository(client)
   const authService = createAuthService(authRepository)
   const auditRepository = createPostgresAuditRepository(client)
@@ -188,14 +224,26 @@ export const createProductionApp = (config: ProductionAppConfig): ProductionApp 
       await client`select user_id from admin_identity_verification limit 0`
       await client`select id from identity_verification_attempt limit 0`
       await client`select actor_id from identity_password_failure limit 0`
-      await redis.ping()
+      await pingRedisWithTimeout(redis)
       await checkSystemActorReadiness(client, config.systemActorId)
       await boxLink.checkReadiness()
     },
     close: async () => {
       await dialTransport.close?.()
       await boxLink.close()
-      await redis.quit()
+      let quitTimer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await new Promise<void>((resolve) => {
+          quitTimer = setTimeout(resolve, REDIS_READY_TIMEOUT_MS)
+          redis.quit().then(
+            () => resolve(),
+            () => resolve(),
+          )
+        })
+      } finally {
+        if (quitTimer !== undefined) clearTimeout(quitTimer)
+        redis.disconnect()
+      }
       await client.end()
     },
     purgeExpiredRows: async () => {

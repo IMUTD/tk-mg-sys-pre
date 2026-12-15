@@ -20,7 +20,9 @@ flock -n 9 || { echo "Another deployment is running" >&2; exit 75; }
 compose() {
   docker compose --env-file "$env_file" -f "$script_dir/compose.prod.yml" "$@"
 }
+backup_tmp=""
 report_failure() {
+  rm -f "${backup_tmp:-}"
   echo "Deployment failed; successful version record preserved. Check service status on the server." >&2
   compose ps >&2 || true
 }
@@ -38,17 +40,36 @@ if [[ "$mode" = --preloaded ]]; then
     docker image inspect "$image" > /dev/null || { echo "Release image is missing: $image" >&2; exit 1; }
   done <<< "$images"
 fi
-echo "Starting PostgreSQL and Redis..."
-compose up -d --pull never --wait --wait-timeout 180 postgres redis
-if [[ -f "$deploy_root/current-release" ]]; then
-  backup="$deploy_root/backups/$(date -u +%Y%m%dT%H%M%S)-$image_tag.dump"
-  compose exec -T postgres sh -ec 'exec pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$backup.tmp"
-  [[ -s "$backup.tmp" ]]
-  mv "$backup.tmp" "$backup"
+if [[ "$mode" = --rollback ]]; then
+  images=$(compose config --images)
+  [[ -n "$images" ]] || { echo "No release images were resolved" >&2; exit 1; }
+  missing=false
+  while IFS= read -r image; do
+    if ! docker image inspect "$image" > /dev/null 2>&1; then
+      missing=true
+      break
+    fi
+  done <<< "$images"
+  if [[ "$missing" = true ]]; then
+    echo "Some rollback images are missing locally; pulling $image_tag..."
+    compose pull
+  fi
 fi
 printf '%s\n' "$image_tag" > "$deploy_root/pending-release.tmp"
 mv "$deploy_root/pending-release.tmp" "$deploy_root/pending-release"
+echo "Stopping API, worker and web before backup and migration..."
 compose stop worker web api
+if [[ -f "$deploy_root/current-release" ]]; then
+  compose up -d --no-recreate --pull never --wait --wait-timeout 180 postgres
+  backup="$deploy_root/backups/$(date -u +%Y%m%dT%H%M%S)-$image_tag.dump"
+  backup_tmp="$backup.tmp"
+  compose exec -T postgres sh -ec 'exec pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$backup_tmp"
+  [[ -s "$backup_tmp" ]]
+  mv "$backup_tmp" "$backup"
+  backup_tmp=""
+fi
+echo "Starting PostgreSQL and Redis..."
+compose up -d --pull never --wait --wait-timeout 180 postgres redis
 if [[ "$mode" != --rollback ]]; then
   echo "Applying migrations and initializing deployment accounts..."
   compose --profile bootstrap run --rm --no-deps --pull never initialize
@@ -64,4 +85,10 @@ fi
 printf '%s\n' "$image_tag" > "$deploy_root/current-release.tmp"
 mv "$deploy_root/current-release.tmp" "$deploy_root/current-release"
 rm -f "$deploy_root/pending-release"
+old_backups=$(ls -1t "$deploy_root/backups"/*.dump 2>/dev/null | tail -n +11 || true)
+if [[ -n "$old_backups" ]]; then
+  while IFS= read -r old_backup; do
+    [[ -n "$old_backup" ]] && rm -f "$old_backup"
+  done <<< "$old_backups"
+fi
 echo "Deployed $image_tag successfully"

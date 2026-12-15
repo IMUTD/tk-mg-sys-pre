@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 
 import type { Hono } from "hono"
 import type { Sql } from "postgres"
+import { readSessionCookie } from "./access/session-cookie"
 import { serviceActive } from "./box-service-limit"
 import { administratorFor } from "./business-labels"
 import {
@@ -37,15 +38,8 @@ const bearer = (header: string | undefined): string => {
 }
 
 const userFromRequest = async (sql: Sql, request: Request): Promise<string | null> => {
-  const header = request.headers.get("cookie") ?? ""
-  const matched = /(?:^|;\s*)tk_mg_session=([^;]+)/.exec(header)
-  let token = ""
-  try {
-    token = matched === null ? "" : decodeURIComponent(matched[1] ?? "")
-  } catch {
-    return null
-  }
-  if (token === "") return null
+  const token = readSessionCookie(request)
+  if (token === null) return null
   const rows = await sql<{ id: string }[]>`
     select u.id from app_session s
     join app_user u on u.id = s.user_id
@@ -697,8 +691,10 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
     }
     const online = await sql<{ deviceId: string; groupId: string }[]>`
       select id as "deviceId", group_id as "groupId" from device
-      where enabled and status = 'online' and assignee_user_id = ${administratorId}::uuid
+      where enabled and not assignment_pending and status = 'online'
+        and assignee_user_id = ${administratorId}::uuid
         and group_id <> ${unassignedGroup}::uuid and external_id is not null
+        and ${serviceActive(sql, sql`service_until`, sql`host`)}
       order by host limit 1
     `
     const box = online[0]
@@ -823,7 +819,8 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
           (${backupCard}::boolean and e.bucket = 'backup')
           or (not ${backupCard}::boolean and e.category = ${mapped.category})
         )
-        and d.assignee_user_id = ${administratorId}::uuid and d.enabled
+        and d.assignee_user_id = ${administratorId}::uuid and d.enabled and not d.assignment_pending
+        and ${serviceActive(sql, sql`d.service_until`, sql`d.host`)}
     `
     if (rows.length !== fileIds.length) return context.json({ error: "not_found" }, 404)
     const marked = await sql<{ id: string }[]>`
@@ -920,8 +917,10 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
     }
     const online = await sql<{ deviceId: string; groupId: string }[]>`
       select id as "deviceId", group_id as "groupId" from device
-      where enabled and status = 'online' and assignee_user_id = ${administratorId}::uuid
+      where enabled and not assignment_pending and status = 'online'
+        and assignee_user_id = ${administratorId}::uuid
         and group_id <> ${unassignedGroup}::uuid and external_id is not null
+        and ${serviceActive(sql, sql`service_until`, sql`host`)}
       order by host limit 1
     `
     const box = online[0]
@@ -991,8 +990,10 @@ export const registerShareFiles = (app: Hono, sql: Sql, wake: (deviceId: string)
     if (files.length > 0) return context.json({ message: "目录里还有备份" }, 409)
     const online = await sql<{ deviceId: string; groupId: string }[]>`
       select id as "deviceId", group_id as "groupId" from device
-      where enabled and status = 'online' and assignee_user_id = ${administratorId}::uuid
+      where enabled and not assignment_pending and status = 'online'
+        and assignee_user_id = ${administratorId}::uuid
         and group_id <> ${unassignedGroup}::uuid and external_id is not null
+        and ${serviceActive(sql, sql`service_until`, sql`host`)}
       order by host limit 1
     `
     const box = online[0]

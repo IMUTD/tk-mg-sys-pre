@@ -6,6 +6,7 @@ import { useFilteredRowSelection } from "../../components/tables/filtered-select
 import type { TagStatistic } from "./tk-reg-resource"
 
 type StatisticsDialogProps = {
+  readonly canDelete: boolean
   readonly canWrite: boolean
   readonly onCancel: () => void
   readonly onDeleteAll: (tags: readonly string[]) => void
@@ -14,6 +15,7 @@ type StatisticsDialogProps = {
 }
 
 export const StatisticsDialog = ({
+  canDelete,
   canWrite,
   onCancel,
   onDeleteAll,
@@ -90,7 +92,7 @@ export const StatisticsDialog = ({
         title="统计"
         width="70%"
       >
-        {canWrite ? (
+        {canWrite && canDelete ? (
           <Space className="statistics-actions" wrap>
             <Button
               disabled={selected.length === 0 || selectedUsed === 0}
@@ -140,7 +142,7 @@ export const StatisticsDialog = ({
               title: "已使用",
               width: 90,
             },
-            ...(canWrite
+            ...(canWrite && canDelete
               ? [
                   {
                     align: "center" as const,
@@ -176,7 +178,7 @@ export const StatisticsDialog = ({
           dataSource={[...rows]}
           pagination={false}
           rowKey="tag"
-          {...(canWrite ? { rowSelection: statisticSelection } : {})}
+          {...(canWrite && canDelete ? { rowSelection: statisticSelection } : {})}
           scroll={{ x: "max-content", y: 500 }}
           size="small"
         />

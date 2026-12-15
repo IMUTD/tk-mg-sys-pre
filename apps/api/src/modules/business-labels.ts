@@ -4,6 +4,7 @@ import { z } from "zod"
 
 import { canDeletePage, canViewPage, hasPermission, Permission } from "../lib/authorization"
 import { PageKey } from "../lib/pages"
+import { resolveSessionPrincipal } from "./access/session-cookie"
 import type { AuditRepository } from "./audit/service"
 import { writeAuditEvent } from "./audit/service"
 import type { AuthService } from "./auth/service"
@@ -64,9 +65,7 @@ export const registerBusinessLabels = (
     Variables: { labelUser: string; labelCanDelete: boolean; labelScope: BusinessLabelScope }
   }>()
   routes.use("*", async (context, next) => {
-    const cookie =
-      /(?:^|;\s*)tk_mg_session=([^;]+)/.exec(context.req.header("cookie") ?? "")?.[1] ?? ""
-    const principal = await authService.session(cookie)
+    const principal = await resolveSessionPrincipal(context, authService)
     if (principal === null) return context.json({ error: "authentication_required" }, 401)
     const page = context.req.query("page") ?? ""
     const allowedScopes = pageScopes[page]
